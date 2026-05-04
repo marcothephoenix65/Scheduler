@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 from logging.config import fileConfig
-import os
 
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
+from app.core.config import settings
 from app.db import Base
 from app.models import Job, JobExecutionHistory  # noqa: F401
 
@@ -16,8 +16,7 @@ if config.config_file_name is not None:
 
 config.set_main_option(
     "sqlalchemy.url",
-    os.getenv("DATABASE_URL",
-              "postgresql+psycopg://app:app@localhost:5432/scheduler"),
+    settings.database_url,
 )
 
 target_metadata = Base.metadata

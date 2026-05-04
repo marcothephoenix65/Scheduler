@@ -29,6 +29,7 @@ def upgrade() -> None:
         "RETRY_WAIT",
         "DEAD_LETTERED",
         name="job_status",
+        create_type=False,
     )
     job_status_enum.create(op.get_bind(), checkfirst=True)
 
