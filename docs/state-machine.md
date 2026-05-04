@@ -4,12 +4,13 @@
 
 ```text
 PENDING -> AVAILABLE -> LEASED -> SUCCEEDED
-                           |
-                           v
-                      RETRY_WAIT -> AVAILABLE (if retries remain)
-                           |
-                           v
-                     DEAD_LETTERED (if retries exhausted)
+  ^          ^          |
+  |          |          v
+  |          +---- RETRY_WAIT -> AVAILABLE
+  |                     |
+  |                     v
+  +------------- lease expiration
+                        DEAD_LETTERED
 ```
 
 ## States
@@ -24,6 +25,7 @@ PENDING -> AVAILABLE -> LEASED -> SUCCEEDED
 ## Transition Notes
 
 - `PENDING` becomes `AVAILABLE` once schedule is due.
-- `AVAILABLE` becomes `LEASED` during claim.
-- `LEASED` returns to `AVAILABLE` if lease expires.
-- Failed work moves to `RETRY_WAIT` or `DEAD_LETTERED` based on attempts.
+- `AVAILABLE`, due `PENDING`, and due `RETRY_WAIT` work become `LEASED` during claim.
+- `LEASED` returns to `AVAILABLE` if lease expires before a terminal ack.
+- Failed work moves to `RETRY_WAIT` or `DEAD_LETTERED` based on attempts and failure type.
+- `SUCCEEDED` and `DEAD_LETTERED` are terminal states for V1.

@@ -8,6 +8,11 @@ docker compose up
 python -m uvicorn app.main:app --reload
 ```
 
+Then open:
+
+- `http://127.0.0.1:8000/docs` for the OpenAPI UI
+- `http://127.0.0.1:8000/health` for a quick readiness check
+
 ## Docker
 
 Start services:
@@ -45,4 +50,12 @@ Run all tests:
 python -m pytest
 ```
 
-Coverage areas include enqueue behavior, idempotency, worker claim semantics, and state transition validation.
+Coverage areas include enqueue behavior, idempotency, worker claim semantics, DLQ requeueing, and state transition validation.
+
+## Common API Checks
+
+- Use `POST /api/jobs` to enqueue a job and confirm the returned `jobId`.
+- Use `POST /api/worker/claim` to verify claim behavior across multiple workers.
+- Use `GET /api/jobs/{job_id}` to inspect attempt history and error details.
+- Use `GET /api/queues/{queue_name}/metrics` to check queue depth and oldest job age.
+- Use `POST /api/dlq/jobs/{job_id}/requeue` to move a dead-lettered job back into service.

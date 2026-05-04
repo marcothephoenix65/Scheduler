@@ -10,6 +10,7 @@ Core properties:
 - Lease-based worker claiming
 - Retry and dead-letter handling
 - Idempotent submission support
+- Job inspection and queue metrics endpoints
 
 ## Delivery Model
 
@@ -20,6 +21,7 @@ Implications:
 - A job can run more than once under failure conditions
 - Handlers must be idempotent
 - The system favors safety and recovery over exactly-once processing
+- Worker acknowledgements are authorized by the current lease owner, not by hidden server-side affinity
 
 ## Worker Leasing
 
@@ -29,8 +31,9 @@ Flow:
 
 1. Worker calls `POST /api/worker/claim`.
 2. Scheduler locks eligible rows and leases them atomically.
-3. Scheduler returns lease metadata to the worker.
-4. If a worker dies, lease expiration returns jobs to claimable state.
+3. Scheduler records execution history for the attempt.
+4. Scheduler returns the claimed jobs and lease expiration to the worker.
+5. If a worker dies, lease expiration returns jobs to claimable state.
 
 This prevents permanently lost jobs when workers crash mid-execution.
 
@@ -41,6 +44,8 @@ This prevents permanently lost jobs when workers crash mid-execution.
 - Automatic recovery: expired leases become claimable again.
 - Idempotent submission: duplicate requests can safely deduplicate.
 - Retry safety: transient failures are retried until policy is exhausted.
+- DLQ isolation: permanently failing jobs are removed from the active queue.
+- Observability: queue state, DLQ contents, and per-queue metrics are available through the API.
 
 ## Handler Guidance
 
