@@ -36,7 +36,7 @@ Copy-Item .env.example .env
 4. Start PostgreSQL.
 
 ```powershell
-docker compose up -d db
+docker compose up
 ```
 
 5. Run migrations.

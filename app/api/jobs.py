@@ -9,10 +9,12 @@ from app.schemas import (
     EnqueueJobRequest,
     EnqueueJobResponse,
     ConflictErrorResponse,
+    DlqRequeueResponse,
 )
 from app.core.idempotency import compute_request_hash
 from app.db import SessionLocal
 from app.models import Job, JobStatus
+import uuid as _uuid
 
 router = APIRouter()
 
@@ -117,4 +119,54 @@ def enqueue_job(req: EnqueueJobRequest, db: Session = Depends(get_db)) -> Enqueu
 
     return EnqueueJobResponse(
         jobId=str(job.job_id), status=job.status.value, runAt=job.run_at, deduplicated=False
+    )
+
+
+@router.post("/dlq/jobs/{job_id}/requeue", response_model=DlqRequeueResponse)
+def requeue_dead_lettered_job(job_id: str, db: Session = Depends(get_db)) -> DlqRequeueResponse:
+    """Requeue a dead-lettered job using the same payload and job identity.
+
+    This keeps V1 requeue behavior simple and operationally safe:
+    - only DEAD_LETTERED jobs are requeueable
+    - payload is not edited here
+    - attempt_count resets and the job is made immediately AVAILABLE
+    """
+
+    try:
+        job_uuid = _uuid.UUID(job_id)
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="invalid job id")
+
+    job = db.query(Job).filter(
+        Job.job_id == job_uuid).with_for_update().one_or_none()
+    if job is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="job not found")
+
+    if job.status != JobStatus.DEAD_LETTERED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="job is not dead-lettered",
+        )
+
+    now = datetime.now(timezone.utc)
+    job.status = JobStatus.AVAILABLE
+    job.run_at = now
+    job.attempt_count = 0
+    job.lease_owner = None
+    job.lease_expires_at = None
+    job.completed_at = None
+    job.dlq_reason = None
+    job.last_error_code = None
+    job.last_error_message = None
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+
+    return DlqRequeueResponse(
+        jobId=str(job.job_id),
+        status=job.status.value,
+        runAt=job.run_at,
+        attemptCount=job.attempt_count,
     )

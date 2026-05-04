@@ -2,6 +2,7 @@ from fastapi import FastAPI
 
 from app.api.jobs import router as jobs_router
 from app.api.workers import router as workers_router
+from app.api.admin import router as admin_router
 
 
 app = FastAPI(title="Reliable Job Scheduler")
@@ -14,3 +15,4 @@ def health() -> dict[str, str]:
 
 app.include_router(jobs_router, prefix="/api")
 app.include_router(workers_router, prefix="/api")
+app.include_router(admin_router, prefix="/api")

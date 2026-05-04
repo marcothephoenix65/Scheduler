@@ -108,9 +108,8 @@ For V1, keep DLQ requeue simple:
 	• no payload edit flow yet.
 Good. Payload editing is operationally useful, but it bloats V1 and complicates audit semantics.
 Phase 8 — Handle lease expiration recovery
-Use both of these, lightly:
+Use this, lightly:
 	• lazy recovery during claim
-	• a sweeper daemon thread inside the worker process that periodically finds expired leased jobs and returns them to AVAILABLE.
 That is a good pragmatic design. Not elegant in the abstract, but strong for V1.
 Phase 9 — Expose admin/inspection endpoints
 You need API endpoints for:
