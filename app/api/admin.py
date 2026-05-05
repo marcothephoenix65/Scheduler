@@ -30,7 +30,41 @@ def get_db():
         db.close()
 
 
-@router.get("/jobs/{job_id}", response_model=JobDetailResponse)
+@router.get(
+    "/jobs/{job_id}",
+    response_model=JobDetailResponse,
+    summary="Get detailed job information",
+    description="""
+Retrieve complete information about a specific job including metadata, status, and execution history.
+
+## Response Contents
+
+- **Job Metadata**: ID, queue, type, payload, priority, attempt count
+- **Status**: Current state (PENDING, AVAILABLE, LEASED, SUCCEEDED, RETRY_WAIT, DEAD_LETTERED)
+- **Timing**: Created, scheduled run, and completion timestamps
+- **Error Info**: Last error code and message (if failed)
+- **Idempotency**: Idempotency key if job was created with one
+- **Execution History**: All attempts with:
+  - Attempt number
+  - Worker ID that processed it
+  - Result (SUCCEEDED, RETRY_WAIT, DEAD_LETTERED)
+  - Error details
+  - Completion timestamp
+
+## Use Cases
+
+- Debugging failed jobs
+- Auditing job execution
+- Monitoring job progress
+- Manual intervention (with requeue endpoint)
+
+## Failure Cases
+
+- 400: Invalid job ID format
+- 404: Job not found
+    """,
+    response_description="Complete job details with full execution history",
+)
 def get_job_detail(job_id: str, db: Session = Depends(get_db)) -> JobDetailResponse:
     """Get detailed information about a specific job.
 
@@ -93,7 +127,56 @@ def get_job_detail(job_id: str, db: Session = Depends(get_db)) -> JobDetailRespo
     )
 
 
-@router.get("/jobs", response_model=ListJobsResponse)
+@router.get(
+    "/jobs",
+    response_model=ListJobsResponse,
+    summary="List jobs with optional filtering",
+    description="""
+List jobs with flexible filtering and pagination.
+
+## Query Parameters
+
+- **queueName** (optional): Filter to a specific queue
+- **status** (optional): Filter by job status
+  - `PENDING`: Scheduled for future execution
+  - `AVAILABLE`: Ready for worker pickup
+  - `LEASED`: Currently being processed
+  - `SUCCEEDED`: Completed successfully
+  - `RETRY_WAIT`: Scheduled for retry
+  - `DEAD_LETTERED`: Failed and moved to DLQ
+- **limit** (default: 100, max: 2147483647): Max results per page
+- **offset** (default: 0): Pagination offset
+
+## Response
+
+Returns paginated results with:
+
+- Array of matching jobs (summary view)
+- Total job count (for pagination)
+- Current limit and offset
+
+## Use Cases
+
+- Dashboard: Show recent jobs by queue
+- Alerting: Find dead-lettered jobs
+- Operations: Monitor queue depth
+- Debugging: Find jobs by status for troubleshooting
+
+## Performance
+
+For large result sets, use pagination (limit + offset).
+Filtering by queue is indexed for fast queries.
+
+## Example
+
+List 50 failed jobs from "email_queue", starting at offset 0:
+
+```
+GET /api/jobs?queueName=email_queue&status=RETRY_WAIT&limit=50&offset=0
+```
+    """,
+    response_description="Paginated list of jobs matching filters",
+)
 def list_jobs(
     queue_name: str | None = Query(None, alias="queueName"),
     status_filter: str | None = Query(None, alias="status"),
@@ -157,7 +240,46 @@ def list_jobs(
     )
 
 
-@router.get("/dlq", response_model=DLQListResponse)
+@router.get(
+    "/dlq",
+    response_model=DLQListResponse,
+    summary="List dead-lettered jobs",
+    description="""
+List all jobs in the Dead Letter Queue (DLQ).
+
+Dead-lettered jobs are those that:
+
+- Exhausted all retry attempts (`attemptCount >= maxAttempts`)
+- Reported a permanent failure
+- Encountered an unrecoverable error
+
+## Query Parameters
+
+- **limit** (default: 100): Max results per page
+- **offset** (default: 0): Pagination offset
+
+## Response
+
+Returns jobs with:
+
+- Job ID and metadata
+- DLQ reason (why it was dead-lettered)
+- Last error code and attempt count
+- Creation and completion timestamps
+
+## Common Actions
+
+- **Inspect**: Call `/api/jobs/{job_id}` for full execution history
+- **Fix & Requeue**: After fixing root cause, POST `/api/dlq/jobs/{job_id}/requeue`
+- **Archive**: Delete or mark as acknowledged after resolution
+
+## Monitoring
+
+Consider alerting if DLQ depth grows unexpectedly.
+Regular review prevents silent failures.
+    """,
+    response_description="Paginated list of dead-lettered jobs",
+)
 def list_dlq_jobs(
     limit: int = Query(100, ge=0, le=2147483647),
     offset: int = Query(0, ge=0),
@@ -204,7 +326,44 @@ def list_dlq_jobs(
     )
 
 
-@router.get("/queues/{queue_name}/metrics", response_model=QueueMetricsResponse)
+@router.get(
+    "/queues/{queue_name}/metrics",
+    response_model=QueueMetricsResponse,
+    summary="Get queue-level metrics",
+    description="""
+Retrieve current metrics for a specific queue.
+
+## Metrics Provided
+
+- **Total Jobs**: All jobs ever created in this queue
+- **By Status**: Count of jobs in each status:
+  - PENDING: Scheduled for future
+  - AVAILABLE: Ready to claim
+  - LEASED: Currently processing
+  - SUCCEEDED: Completed successfully
+  - RETRY_WAIT: Waiting for retry
+  - DEAD_LETTERED: Failed permanently
+- **Oldest Available Job Age**: How long the oldest unclaimed job has been waiting (in seconds)
+
+## Use Cases
+
+- Dashboard: Display queue health
+- Alerting: Trigger alerts if queue depth exceeds threshold
+- Capacity Planning: Monitor queue growth trends
+- SLO Monitoring: Track processing delays
+
+## Interpretation
+
+- High `availableJobs` + old `oldestAvailableAgeSeconds`: Queue is backed up, need more workers
+- High `retryWaitJobs`: Many transient failures, may indicate downstream issues
+- High `deadLetteredJobs`: Permanent failures, needs investigation
+
+## Performance
+
+Query is efficient (uses aggregated metrics, not full table scan).
+    """,
+    response_description="Current metrics snapshot for the queue",
+)
 def get_queue_metrics(
     queue_name: str, db: Session = Depends(get_db)
 ) -> QueueMetricsResponse:

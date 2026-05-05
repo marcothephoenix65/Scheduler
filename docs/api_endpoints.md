@@ -13,7 +13,7 @@ Producer
 
 Worker API
 
-- `POST /api/worker/claim` — Claim available jobs for processing. Request includes `workerId`, `queueNames`, and `limit`. Returns a list of claimed jobs with `leaseToken` and `leaseExpiresAt`.
+- `POST /api/worker/claim` — Claim available jobs for processing. Request includes `workerId`, `queueNames`, and `limit`. Returns a list of claimed jobs with `leaseExpiresAt`. Ownership is verified by `workerId` + lease expiration time in subsequent heartbeat/ack calls.
 - `POST /api/worker/jobs/{job_id}/heartbeat` — Extend a job lease. Only current lease owner may extend while lease valid.
 - `POST /api/worker/jobs/{job_id}/success` — Acknowledge successful completion. Only current lease owner may ack while lease valid.
 - `POST /api/worker/jobs/{job_id}/failure` — Signal failure. Handles transient retry scheduling (RETRY_WAIT) or moves job to DLQ when permanent or attempts exhausted.

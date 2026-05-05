@@ -93,7 +93,7 @@ def test_worker_claims_available_jobs_in_priority_order_and_records_history(
         str(low_priority.job_id),
     ]
     assert [job["attemptNumber"] for job in body["claimedJobs"]] == [1, 1]
-    assert all(job["leaseToken"] for job in body["claimedJobs"])
+    assert all(job["leaseExpiresAt"] for job in body["claimedJobs"])
 
     db_session.refresh(high_priority)
     db_session.refresh(low_priority)
@@ -639,6 +639,119 @@ def test_worker_failure_rejects_wrong_owner(db_session):
 
     assert response.status_code == 409
     assert response.json()["detail"] == "not lease owner"
+
+
+def test_worker_success_rejects_expired_lease(db_session):
+    job = make_job(
+        db_session,
+        queue_name="success",
+        job_type="expired_lease",
+        payload_json={"task": "timeout"},
+    )
+    lease_job(db_session, job, "worker-success", expires_in_seconds=-10)
+
+    response = client.post(
+        f"/api/worker/jobs/{job.job_id}/success",
+        json={"workerId": "worker-success", "resultMetadata": {"ok": True}},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "lease expired"
+
+
+def test_worker_failure_rejects_expired_lease(db_session):
+    job = make_job(
+        db_session,
+        queue_name="failure",
+        job_type="expired_lease",
+        payload_json={"task": "timeout"},
+    )
+    lease_job(db_session, job, "worker-failure", expires_in_seconds=-10)
+
+    response = client.post(
+        f"/api/worker/jobs/{job.job_id}/failure",
+        json={
+            "workerId": "worker-failure",
+            "failureType": "TRANSIENT",
+            "errorCode": "TIMEOUT",
+            "errorMessage": "Job took too long",
+        },
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "lease expired"
+
+
+def test_worker_success_maps_transition_value_error_to_404(db_session, monkeypatch):
+    job = make_job(
+        db_session,
+        queue_name="success",
+        job_type="transition_value_error",
+        payload_json={"task": "race"},
+    )
+    lease_job(db_session, job, "worker-success", expires_in_seconds=120)
+
+    def _raise_value_error(*args, **kwargs):
+        raise ValueError("job disappeared")
+
+    monkeypatch.setattr(
+        workers_module, "transition_job_state", _raise_value_error)
+
+    response = client.post(
+        f"/api/worker/jobs/{job.job_id}/success",
+        json={"workerId": "worker-success"},
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "job not found"
+
+
+def test_worker_success_maps_transition_lease_error_to_409(db_session, monkeypatch):
+    job = make_job(
+        db_session,
+        queue_name="success",
+        job_type="transition_lease_error",
+        payload_json={"task": "race"},
+    )
+    lease_job(db_session, job, "worker-success", expires_in_seconds=120)
+
+    def _raise_lease_error(*args, **kwargs):
+        raise workers_module.LeaseError("owner changed")
+
+    monkeypatch.setattr(
+        workers_module, "transition_job_state", _raise_lease_error)
+
+    response = client.post(
+        f"/api/worker/jobs/{job.job_id}/success",
+        json={"workerId": "worker-success"},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "not lease owner"
+
+
+def test_worker_success_maps_transition_invalid_transition_to_409(db_session, monkeypatch):
+    job = make_job(
+        db_session,
+        queue_name="success",
+        job_type="transition_invalid",
+        payload_json={"task": "race"},
+    )
+    lease_job(db_session, job, "worker-success", expires_in_seconds=120)
+
+    def _raise_invalid_transition(*args, **kwargs):
+        raise InvalidTransition("expected LEASED, current RETRY_WAIT")
+
+    monkeypatch.setattr(workers_module, "transition_job_state",
+                        _raise_invalid_transition)
+
+    response = client.post(
+        f"/api/worker/jobs/{job.job_id}/success",
+        json={"workerId": "worker-success"},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "expected LEASED, current RETRY_WAIT"
 
 
 def test_dlq_requeue_restores_dead_lettered_job_to_available(db_session):

@@ -144,7 +144,6 @@ Response:
       },
       "attemptNumber": 1,
       "maxAttempts": 3,
-      "leaseToken": "f81606c9-7497-4b3f-bbd9-b42a4485b226",
       "leaseExpiresAt": "2026-05-05T14:35:00Z"
     }
   ],
@@ -158,6 +157,7 @@ Behavior:
 - Reclaims `LEASED` jobs whose `leaseExpiresAt` is in the past.
 - Uses database row locking with `FOR UPDATE SKIP LOCKED`.
 - Orders work by `priority DESC`, then `createdAt`.
+- Ownership verified by `workerId` + `leaseExpiresAt` in heartbeat/ack calls.
 - Transitions each claimed job to `LEASED`.
 - Increments `attemptCount` and creates an execution history row.
 - Current heartbeat, success, and failure calls validate `workerId` ownership.

@@ -37,7 +37,6 @@ from app.schemas import (
     WorkerClaimResponse,
 )
 import uuid as _uuid
-import uuid
 
 router = APIRouter()
 
@@ -50,7 +49,57 @@ def get_db():
         db.close()
 
 
-@router.post("/worker/claim", response_model=WorkerClaimResponse)
+@router.post(
+    "/worker/claim",
+    response_model=WorkerClaimResponse,
+    summary="Claim jobs for processing",
+    description="""
+Atomically claim jobs from one or more queues for a worker to process.
+
+## Lease-Based Ownership
+
+Jobs are assigned to workers via a **lease** mechanism tracked by worker ID and expiration time:
+
+1. Worker calls `/worker/claim` with queue names and optional limit
+2. Scheduler atomically transitions eligible jobs to `LEASED` status, recording the `workerId` and expiration
+3. Each job gets a lease valid for `LEASE_DURATION_SECONDS`
+4. Worker MUST call `/worker/heartbeat` periodically to extend the lease or:
+   - Call `/worker/success` to mark job as completed
+   - Call `/worker/failure` to report an error
+5. If lease expires before completion, job may be reclaimed by another worker (recovery)
+
+Ownership is verified via **worker ID + lease expiration time**. Only the worker who claimed the job 
+(authenticated by `workerId` in requests) can act on it while the lease is valid.
+
+## Claim Eligibility
+
+Jobs are claimed if they match ANY of:
+
+- Status `AVAILABLE` (ready now)
+- Status `PENDING` with `runAt` ≤ now (scheduled became available)
+- Status `RETRY_WAIT` with `runAt` ≤ now (retry ready)
+- Status `LEASED` with expired lease (recovery from dead worker)
+
+## Ordering
+
+Jobs are claimed in priority order (highest first), then by creation time (FIFO within priority).
+
+## Limits
+
+- `limit: 0` means no limit (claim all eligible jobs)
+- `limit: N > 0` means claim at most N jobs
+- Default limit is 2 jobs per call
+
+## Return Value
+
+Returns up to `limit` claimed jobs with:
+
+- Full job metadata (type, payload, queue, attempt number)
+- `leaseExpiresAt` timestamp (when lease expires)
+- Worker proves ownership in subsequent heartbeat/ack calls by providing its `workerId`
+    """,
+    response_description="List of claimed jobs with lease expiration times",
+)
 def claim_jobs(
     req: WorkerClaimRequest, db: Session = Depends(get_db)
 ) -> WorkerClaimResponse:
@@ -62,9 +111,9 @@ def claim_jobs(
     - Atomically transitions each to LEASED with the worker_id
     - Sets lease_expires_at based on LEASE_DURATION_SECONDS config
     - Inserts execution history records
-    - Returns claimed jobs with lease tokens
+    - Returns claimed jobs with lease expiration times
 
-    Only the current lease owner can later heartbeat/ack this job.
+    Only the worker who claimed the job (authenticated by workerId) can later heartbeat/ack it while lease is valid.
     """
 
     started_at = perf_counter()
@@ -125,9 +174,8 @@ def claim_jobs(
                 lease_expires_at=lease_expires_at,
             )
 
-            # Create a lease token: a unique identifier for this specific lease
-            # Workers must include this token in ack/heartbeat to prove they still own it
-            lease_token = str(uuid.uuid4())
+            # Ownership is now tracked via worker_id + lease_expires_at
+            # Only the current lease owner can heartbeat/ack while lease is valid
             JOBS_CLAIMED_TOTAL.labels(queue_name=job.queue_name).inc()
             touched_queues.add(job.queue_name)
 
@@ -139,7 +187,6 @@ def claim_jobs(
                     payload=job.payload_json,
                     attempt_number=job.attempt_count,
                     max_attempts=job.max_attempts,
-                    lease_token=lease_token,
                     lease_expires_at=lease_expires_at,
                 )
             )
@@ -158,7 +205,38 @@ def claim_jobs(
     )
 
 
-@router.post("/worker/jobs/{job_id}/heartbeat", response_model=HeartbeatResponse)
+@router.post(
+    "/worker/jobs/{job_id}/heartbeat",
+    response_model=HeartbeatResponse,
+    summary="Extend job lease (heartbeat)",
+    description="""
+Send a heartbeat to extend the lease for an in-progress job.
+
+## Purpose
+
+Workers must periodically heartbeat to prove they are still processing. If a worker fails
+without heartbeating, the lease expires and another worker can recover the job.
+
+## Lease Extension
+
+By default, extends the lease by `LEASE_DURATION_SECONDS` (configured server-side).
+Optionally specify `extendBySeconds` to extend by a custom duration.
+
+## Ownership Verification
+
+Only the worker that claimed the job (authenticated by `workerId`) can heartbeat.
+Scheduler will reject heartbeats from unauthorized workers or if lease is expired.
+
+## Failure Cases
+
+Returns 409 Conflict if:
+
+- Job is not in `LEASED` status
+- `workerId` doesn't match the lease owner
+- Lease has already expired
+    """,
+    response_description="New lease expiration time",
+)
 def heartbeat_job(job_id: str, req: HeartbeatRequest, db: Session = Depends(get_db)) -> HeartbeatResponse:
     """Extend the lease for a job. Only current lease owner may extend while lease still valid."""
 
@@ -212,7 +290,43 @@ def heartbeat_job(job_id: str, req: HeartbeatRequest, db: Session = Depends(get_
     return HeartbeatResponse(jobId=str(job.job_id), leaseExpiresAt=job.lease_expires_at)
 
 
-@router.post("/worker/jobs/{job_id}/success", response_model=SuccessResponse)
+@router.post(
+    "/worker/jobs/{job_id}/success",
+    response_model=SuccessResponse,
+    summary="Mark job as successfully completed",
+    description="""
+Report that a job was successfully processed and completed.
+
+## Completion
+
+Transitions the job to `SUCCEEDED` status and records:
+
+- Completion timestamp
+- Execution history with status `SUCCEEDED`
+- Optional result metadata (e.g., output of computation)
+
+## Acknowledgment
+
+Only the current lease owner (the worker who claimed the job) can report success.
+Scheduler verifies the `workerId` matches the lease owner.
+
+## Metrics
+
+Increments:
+
+- `scheduler_jobs_succeeded_total` counter (by queue)
+- `scheduler_job_end_to_end_latency_seconds` histogram (by outcome)
+
+## Failure Cases
+
+Returns 409 Conflict if:
+
+- Job is not in `LEASED` status
+- `workerId` doesn't match the lease owner
+- Lease has expired
+    """,
+    response_description="Job marked as succeeded with completion timestamp",
+)
 def success_job(job_id: str, req: SuccessRequest, db: Session = Depends(get_db)) -> SuccessResponse:
     """Mark a leased job as succeeded. Only current lease owner can ack success while lease valid."""
 
@@ -224,7 +338,26 @@ def success_job(job_id: str, req: SuccessRequest, db: Session = Depends(get_db))
 
     now = datetime.now(timezone.utc)
 
-    # Use transition helper to perform checks and update job state
+    # Verify job exists and check basic conditions before state transition
+    stmt = select(Job).where(Job.job_id == job_uuid).with_for_update()
+    job = db.execute(stmt).scalar_one_or_none()
+    if job is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="job not found")
+
+    if job.status != JobStatus.LEASED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="job not leased")
+
+    if job.lease_owner != req.worker_id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="not lease owner")
+
+    if job.lease_expires_at is None or job.lease_expires_at < now:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="lease expired")
+
+    # Use transition helper to perform state transition
     try:
         job = transition_job_state(db, job_uuid, JobStatus.SUCCEEDED,
                                    expected_state=JobStatus.LEASED, lease_owner=req.worker_id)
@@ -260,7 +393,58 @@ def success_job(job_id: str, req: SuccessRequest, db: Session = Depends(get_db))
     return SuccessResponse(jobId=str(job.job_id), status=job.status.value, completedAt=job.completed_at)
 
 
-@router.post("/worker/jobs/{job_id}/failure", response_model=FailureResponse)
+@router.post(
+    "/worker/jobs/{job_id}/failure",
+    response_model=FailureResponse,
+    summary="Report job processing failure",
+    description="""
+Report that a job failed during processing.
+
+## Failure Handling
+
+Scheduler automatically decides whether to retry or dead-letter based on:
+
+1. **Failure Type**: `TRANSIENT` or `PERMANENT`
+2. **Attempt Count**: Has the job exceeded `maxAttempts`?
+
+## Retry Logic
+
+**Transient Failure** (recoverable):
+
+- If `attemptCount < maxAttempts`: Job transitions to `RETRY_WAIT` status
+- Scheduled for retry at: `now + backoff_delay(attemptCount, retryPolicy)`
+- Exponential backoff with jitter (configurable per queue/job type)
+- Returned in response as `nextRunAt`
+
+**Permanent Failure** (unrecoverable) OR **Max Attempts Exceeded**:
+
+- Job transitions to `DEAD_LETTERED` status
+- Moved to Dead Letter Queue (DLQ)
+- Can be manually inspected or requeued via admin API
+- `nextRunAt` is null
+
+## Error Information
+
+Capture details for debugging:
+
+- `failureType`: `TRANSIENT` or `PERMANENT`
+- `errorCode`: Machine-readable error category (e.g., `TIMEOUT`, `VALIDATION_ERROR`)
+- `errorMessage`: Human-readable error description
+
+## Acknowledgment
+
+Only the current lease owner can report failure.
+
+## Metrics
+
+Increments:
+
+- `scheduler_jobs_failed_total` (by failure type)
+- `scheduler_jobs_retried_total` (if transient)
+- `scheduler_jobs_dead_lettered_total` (if permanent/max attempts)
+    """,
+    response_description="Failure processed; job either scheduled for retry or dead-lettered",
+)
 def failure_job(job_id: str, req: FailureRequest, db: Session = Depends(get_db)) -> FailureResponse:
     """Mark a leased job as failed. Handles transient retries with backoff or permanent DLQ move."""
 
@@ -285,6 +469,10 @@ def failure_job(job_id: str, req: FailureRequest, db: Session = Depends(get_db))
     if job.lease_owner != req.worker_id:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="not lease owner")
+
+    if job.lease_expires_at is None or job.lease_expires_at < now:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="lease expired")
 
     # classify failure
     failure_type = req.failure_type.upper()

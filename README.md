@@ -13,7 +13,7 @@ It is not a cron parser, workflow engine, or admin dashboard.
 - Durable PostgreSQL-backed job storage
 - Priority-aware worker claiming with `FOR UPDATE SKIP LOCKED`
 - Lease-based crash recovery for workers
-- Stale worker acknowledgement protection through lease ownership checks
+- Stale worker acknowledgement protection through worker ID + lease expiry ownership checks
 - Scheduled jobs through `runAt`
 - Transient retry handling with jittered exponential backoff
 - Dead-letter queue isolation and requeue support
