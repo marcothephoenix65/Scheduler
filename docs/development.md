@@ -58,7 +58,7 @@ python -m pytest -q
 
 Notes
 
-- The test suite uses a test database configured in `tests/conftest.py`.
+- The test suite defaults `DATABASE_URL` to `postgresql+psycopg://app:app@localhost:5433/scheduler_test` in `tests/conftest.py` when not explicitly set.
 - Environment-driven settings are defined in `app/core/config.py`.
 - If you change models, add an Alembic migration under `alembic/versions/`.
 

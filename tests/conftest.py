@@ -5,7 +5,7 @@ import os
 import pytest
 
 os.environ.setdefault(
-    "DATABASE_URL", "postgresql+psycopg://app:app@localhost:5433/scheduler"
+    "DATABASE_URL", "postgresql+psycopg://app:app@localhost:5433/scheduler_test"
 )
 
 from app.db import SessionLocal, engine  # noqa: E402
