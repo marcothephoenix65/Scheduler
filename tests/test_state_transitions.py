@@ -282,8 +282,9 @@ class TestDetermineInitialStatus:
 
     def test_run_at_just_future_now_returns_pending(self):
         """Job with run_at just in future should be PENDING."""
-        just_future = datetime.now(timezone.utc) + timedelta(milliseconds=1)
-        status = determine_initial_status(just_future)
+        now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        just_future = now + timedelta(milliseconds=1)
+        status = determine_initial_status(just_future, now=now)
         assert status == JobStatus.PENDING
 
 

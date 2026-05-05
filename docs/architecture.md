@@ -2,15 +2,24 @@
 
 ## Overview
 
-Scheduler is a durable job queue foundation with FastAPI and PostgreSQL.
+Scheduler is a durable backend job queue built around a single FastAPI service
+and PostgreSQL as the source of truth.
 
-Core properties:
+The service exposes producer, worker, inspection, DLQ, and metrics endpoints.
+Workers are external processes that call the worker API to claim jobs and then
+acknowledge success or failure.
 
-- Durable enqueue persistence
-- Lease-based worker claiming
-- Retry and dead-letter handling
-- Idempotent submission support
-- Job inspection and queue metrics endpoints
+## Core Components
+
+- `app.main`: FastAPI app wiring and health check.
+- `app.api.jobs`: enqueue and DLQ requeue route definitions.
+- `app.api.workers`: claim, heartbeat, success, and failure routes.
+- `app.api.admin`: job detail, job list, DLQ list, queue metrics, and requeue.
+- `app.api.metrics`: Prometheus metrics endpoint.
+- `app.core.state`: shared state transition and lease ownership checks.
+- `app.core.retry`: retry policy resolution and jittered backoff.
+- `app.core.idempotency`: canonical JSON payload hashing.
+- `app.models`: SQLAlchemy models for jobs and execution history.
 
 ## Delivery Model
 
@@ -18,38 +27,95 @@ The system provides at-least-once delivery.
 
 Implications:
 
-- A job can run more than once under failure conditions
-- Handlers must be idempotent
-- The system favors safety and recovery over exactly-once processing
-- Worker acknowledgements are authorized by the current lease owner, not by hidden server-side affinity
+- A job can run more than once if a worker crashes or a lease expires.
+- Job handlers must be idempotent.
+- The system favors recovery over exactly-once execution.
+- Worker acknowledgements are accepted only from the current lease owner.
 
-## Worker Leasing
+## Enqueue Flow
 
-Workers claim jobs using database row locking with `FOR UPDATE SKIP LOCKED`.
+1. Producer calls `POST /api/jobs`.
+2. The service hashes the JSON `payload`.
+3. If an idempotency key is present, the service checks existing jobs in the
+   same queue.
+4. The job is inserted as `AVAILABLE` if due now, otherwise `PENDING`.
+5. Queue metrics are refreshed and the persisted job id is returned.
 
-Flow:
+## Worker Claim Flow
 
-1. Worker calls `POST /api/worker/claim`.
-2. Scheduler locks eligible rows and leases them atomically.
-3. Scheduler records execution history for the attempt.
-4. Scheduler returns the claimed jobs and lease expiration to the worker.
-5. If a worker dies, lease expiration returns jobs to claimable state.
+1. Worker calls `POST /api/worker/claim` with `workerId`, queues, and limit.
+2. Scheduler selects eligible jobs using `FOR UPDATE SKIP LOCKED`.
+3. Eligible jobs are due `AVAILABLE`, due `PENDING`, due `RETRY_WAIT`, or
+   expired `LEASED` jobs.
+4. Each claimed job is transitioned to `LEASED`.
+5. Attempt count is incremented and execution history is recorded.
+6. Worker receives payload, attempt number, and lease expiration.
 
-This prevents permanently lost jobs when workers crash mid-execution.
+This row-locking pattern lets multiple workers claim from the same queues
+without blocking each other or double-claiming the same row.
+
+## Lease Recovery
+
+Lease recovery is lazy. There is no background sweeper in V1.
+
+An expired `LEASED` job becomes claimable during a later claim request. The new
+claim creates a new execution history row and moves ownership to the new worker.
+If the original worker later tries to acknowledge the job, the lease ownership
+check rejects it.
+
+## Retry and DLQ
+
+Workers report failure with `failureType`.
+
+- `TRANSIENT`: retry while attempts remain.
+- `PERMANENT`: move directly to `DEAD_LETTERED`.
+- Exhausted attempts: move to `DEAD_LETTERED`.
+
+Retry delay uses:
+
+```text
+min(max_backoff_seconds, initial_backoff_seconds * backoff_multiplier^(attempt - 1))
+```
+
+The raw delay is multiplied by a jitter factor from the configured min/max
+jitter range, then floored to at least one second.
+
+Dead-lettered jobs are isolated from active claiming until explicitly requeued.
 
 ## Correctness Guarantees
 
-- Durable enqueue: job persisted before enqueue response.
-- Single active lease: one active lease owner per job at a time.
-- Automatic recovery: expired leases become claimable again.
-- Idempotent submission: duplicate requests can safely deduplicate.
-- Retry safety: transient failures are retried until policy is exhausted.
-- DLQ isolation: permanently failing jobs are removed from the active queue.
-- Observability: queue state, DLQ contents, and per-queue metrics are available through the API.
+- Durable enqueue: jobs are committed before enqueue response.
+- Single active lease owner: leased jobs require owner and expiration fields.
+- Concurrent claim safety: row locks prevent duplicate active claims.
+- Crash recovery: expired leases can be reclaimed.
+- Stale ack protection: wrong-owner success/failure/heartbeat requests fail.
+- Idempotent enqueue: duplicate submissions can return an existing job.
+- Retry bounds: attempts stop at `maxAttempts`.
+- DLQ isolation: exhausted and permanent failures leave active queues.
+- Attempt audit: claim, heartbeat, retry, success, and DLQ metadata are recorded.
+
+## Current Scope
+
+Included:
+
+- API-only administration through OpenAPI, JSON endpoints, and metrics.
+- PostgreSQL persistence.
+- Sync SQLAlchemy access.
+- Docker Compose for local PostgreSQL.
+- Tests for API behavior, retry logic, state transitions, metrics, and
+  property-based invariants.
+
+Not included in V1:
+
+- Cron expression parsing
+- DAG or workflow orchestration
+- Redis or Kafka transport
+- Multi-tenant scheduling fairness
+- Web dashboard
 
 ## Handler Guidance
 
-Design handlers as idempotent.
+Handlers must be safe to run more than once.
 
 Example pattern:
 

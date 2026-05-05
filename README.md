@@ -1,17 +1,25 @@
 # Scheduler
 
-Reliable job scheduler and queue foundation built with FastAPI, PostgreSQL, SQLAlchemy, and Alembic.
+Durable job scheduler and queue foundation built with FastAPI, PostgreSQL,
+SQLAlchemy, and Alembic.
 
-## What This Is
+The project is focused on backend job reliability: durable enqueue, safe worker
+claiming, retry backoff, idempotency, dead-letter handling, and inspection APIs.
+It is not a cron parser, workflow engine, or admin dashboard.
 
-This repository provides a durable scheduler and queue core with:
+## Capabilities
 
-- At-least-once delivery semantics
-- Safe concurrent worker claiming via database leasing
-- Idempotent enqueue protection
-- Explicit job state transitions
+- At-least-once job delivery semantics
+- Durable PostgreSQL-backed job storage
+- Priority-aware worker claiming with `FOR UPDATE SKIP LOCKED`
+- Lease-based crash recovery for workers
+- Stale worker acknowledgement protection through lease ownership checks
+- Scheduled jobs through `runAt`
+- Transient retry handling with jittered exponential backoff
+- Dead-letter queue isolation and requeue support
+- Idempotent enqueue protection scoped by queue and idempotency key
 - Attempt-level execution history
-- Admin and inspection endpoints for job detail, queue metrics, and DLQ operations
+- Queue inspection and Prometheus metrics endpoints
 
 ## Quick Start
 
@@ -34,10 +42,16 @@ python -m pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
+The default local database URL is:
+
+```env
+DATABASE_URL=postgresql+psycopg://app:app@localhost:5433/scheduler
+```
+
 4. Start PostgreSQL.
 
 ```powershell
-docker compose up
+docker compose up -d
 ```
 
 5. Run migrations.
@@ -52,23 +66,103 @@ python -m alembic upgrade head
 python -m uvicorn app.main:app --reload
 ```
 
-7. Open the interactive API docs.
+7. Open the local docs and health check.
 
 ```text
 http://127.0.0.1:8000/docs
+http://127.0.0.1:8000/health
 ```
 
-8. Check health.
-
-```text
-GET http://127.0.0.1:8000/health
-```
-
-Expected response:
+Expected health response:
 
 ```json
 {"status":"ok"}
 ```
+
+## API Surface
+
+Producer:
+
+- `POST /api/jobs` enqueues an immediate or scheduled job.
+
+Worker:
+
+- `POST /api/worker/claim` leases eligible jobs for a worker.
+- `POST /api/worker/jobs/{job_id}/heartbeat` extends an active lease.
+- `POST /api/worker/jobs/{job_id}/success` marks a leased job succeeded.
+- `POST /api/worker/jobs/{job_id}/failure` records failure, retry, or DLQ.
+
+Inspection and operations:
+
+- `GET /api/jobs/{job_id}` returns job detail and execution history.
+- `GET /api/jobs` lists jobs with queue/status filters.
+- `GET /api/dlq` lists dead-lettered jobs.
+- `POST /api/dlq/jobs/{job_id}/requeue` requeues a dead-lettered job.
+- `GET /api/queues/{queue_name}/metrics` returns queue-level counts.
+- `GET /metrics` returns Prometheus exposition format.
+
+JSON request and response fields use camelCase aliases such as `queueName`,
+`jobType`, `maxAttempts`, `workerId`, and `claimedJobs`.
+
+## Minimal Workflow
+
+Enqueue a job:
+
+```powershell
+$body = @{
+    queueName = "emails"
+    jobType = "send_welcome"
+    payload = @{ to = "user@example.com" }
+    maxAttempts = 3
+    idempotencyKey = "welcome-user-123"
+} | ConvertTo-Json -Depth 5
+
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/jobs -Body $body -ContentType "application/json"
+```
+
+Claim work:
+
+```powershell
+$claim = @{
+    workerId = "worker-1"
+    queueNames = @("emails")
+    limit = 5
+} | ConvertTo-Json
+
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/worker/claim -Body $claim -ContentType "application/json"
+```
+
+## Configuration
+
+Environment variables are loaded from `.env`.
+
+Required:
+
+- `DATABASE_URL`
+
+Optional retry and lease settings:
+
+- `LEASE_DURATION_SECONDS`, default `60`
+- `INITIAL_BACKOFF_SECONDS`, default `5`
+- `BACKOFF_MULTIPLIER`, default `3`
+- `MAX_BACKOFF_SECONDS`, default `600`
+- `BACKOFF_JITTER_MIN_FACTOR`, default `0.8`
+- `BACKOFF_JITTER_MAX_FACTOR`, default `1.2`
+
+The `db` service in `docker-compose.yml` maps host port `5433` to container
+port `5432`.
+
+## Testing
+
+Run the full test suite:
+
+```powershell
+python -m pytest
+```
+
+The tests cover enqueue/idempotency behavior, state transitions, worker leasing,
+heartbeat and acknowledgement guards, retry/DLQ behavior, metrics, and
+property-based invariants.
 
 ## Documentation
 
@@ -79,47 +173,21 @@ Expected response:
 - [Database Schema and Indexes](docs/database.md)
 - [Operations and Runbook](docs/operations.md)
 
-## API Surface
-
-The service exposes:
-
-- `POST /api/jobs` for enqueueing jobs with optional idempotency keys
-- `POST /api/worker/claim` for leasing eligible jobs to workers
-- `POST /api/worker/jobs/{job_id}/heartbeat` for extending a lease
-- `POST /api/worker/jobs/{job_id}/success` and `POST /api/worker/jobs/{job_id}/failure` for completion
-- `GET /api/jobs/{job_id}`, `GET /api/jobs`, `GET /api/dlq`, and `GET /api/queues/{queue_name}/metrics` for inspection
-- `POST /api/dlq/jobs/{job_id}/requeue` for replaying dead-lettered jobs
-
-## Configuration
-
-Environment variables are loaded from `.env`.
-
-Default:
-
-```env
-DATABASE_URL=postgresql+psycopg://app:app@localhost:5433/scheduler
-```
-
-The `db` service in `docker-compose.yml` maps host `5433` to container `5432`.
-
-## Testing
-
-Run all tests:
-
-```powershell
-python -m pytest
-```
-
 ## Project Structure
 
 ```text
 .
 |- app/
+|  |- api/
+|  |- core/
+|  |- db/
+|  |- models/
+|  `- schemas/
 |- alembic/
-|- tests/
 |- docs/
+|- tests/
 |- docker-compose.yml
 |- Dockerfile
 |- requirements.txt
-|- README.md
+`- README.md
 ```

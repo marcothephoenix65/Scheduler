@@ -1,35 +1,77 @@
 # Idempotency Guide
 
-## Why It Exists
+## Purpose
 
-Network retries and duplicated client submissions should not create duplicated side effects.
+Network retries and duplicated client submissions should not create duplicated
+jobs or duplicated downstream side effects.
 
-## Model
+Producers can pass `idempotencyKey` when calling `POST /api/jobs`.
 
-Clients may provide an `idempotency_key` on enqueue.
+## Matching Model
 
-Server behavior:
+Idempotency keys are scoped by queue:
 
-1. Normalize and hash request payload.
-2. Look up existing job by queue + idempotency key.
-3. Apply one of two outcomes:
+```text
+(queueName, idempotencyKey)
+```
 
-- Key exists and hash matches: return prior job (`deduplicated=true`).
-- Key exists and hash differs: return `409 Conflict`.
+The stored request hash is computed from the JSON `payload` object using a
+canonical JSON representation. Key order does not affect the hash.
 
-Otherwise, create a new job.
+Current outcomes:
+
+- Same `queueName`, same `idempotencyKey`, same payload hash: return the
+  existing job with `deduplicated=true`.
+- Same `queueName`, same `idempotencyKey`, different payload hash: return
+  `409 Conflict`.
+- No matching idempotency key: create a new job.
+
+Because the current hash is based on `payload`, producers should choose
+idempotency keys that identify one logical job submission. Do not reuse a key
+for a different job type or scheduling intent.
 
 ## Example
 
 ```powershell
 $body = @{
-    queue_name = "emails"
-    job_type = "send_email"
+    queueName = "emails"
+    jobType = "send_email"
     payload = @{ to = "user@example.com" }
-    idempotency_key = "send-email-123"
-} | ConvertTo-Json
+    maxAttempts = 3
+    idempotencyKey = "send-email-123"
+} | ConvertTo-Json -Depth 5
 
-curl -X POST http://localhost:8000/api/jobs -Body $body
+Invoke-RestMethod `
+    -Method Post `
+    -Uri http://127.0.0.1:8000/api/jobs `
+    -Body $body `
+    -ContentType "application/json"
 ```
 
-Retrying the same key and payload returns the same job identity rather than creating another record.
+Retrying the same key and payload returns the same job identity:
+
+```json
+{
+  "jobId": "550e8400-e29b-41d4-a716-446655440000",
+  "status": "AVAILABLE",
+  "runAt": "2026-05-05T14:30:00Z",
+  "deduplicated": true
+}
+```
+
+Changing the payload while reusing the same queue and idempotency key returns:
+
+```json
+{
+  "detail": "Idempotency key conflict",
+  "errorCode": "IDEMPOTENCY_CONFLICT",
+  "idempotencyKey": "send-email-123"
+}
+```
+
+## Operational Guidance
+
+- Use stable, business-level keys such as `welcome-email:user-123`.
+- Keep keys scoped to one queue and one logical operation.
+- Treat a `deduplicated=true` response as success.
+- Treat `409` as a producer bug or conflicting retry payload.

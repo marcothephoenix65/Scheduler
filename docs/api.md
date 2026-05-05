@@ -1,5 +1,15 @@
 # API Reference
 
+The FastAPI app is mounted from `app.main:app`.
+
+Interactive documentation is available when the app is running:
+
+- `GET /docs`
+- `GET /redoc`
+
+JSON bodies use camelCase field aliases. The Pydantic schemas also allow
+snake_case internally, but client examples should use camelCase.
+
 ## Health
 
 ### GET /health
@@ -16,16 +26,19 @@ Response:
 
 ### GET /metrics
 
-Returns Prometheus exposition format for runtime counters, gauges, and histograms.
+Returns Prometheus exposition format for runtime counters, gauges, and
+histograms.
 
-Useful metric families include:
+Metric families include:
 
 - `scheduler_jobs_enqueued_total`
 - `scheduler_duplicate_enqueue_hits_total`
 - `scheduler_jobs_claimed_total`
 - `scheduler_jobs_succeeded_total`
 - `scheduler_jobs_failed_total`
+- `scheduler_jobs_retried_total`
 - `scheduler_jobs_dead_lettered_total`
+- `scheduler_lease_expirations_total`
 - `scheduler_queue_job_depth`
 - `scheduler_queue_oldest_available_job_age_seconds`
 - `scheduler_enqueue_latency_seconds`
@@ -36,47 +49,47 @@ Useful metric families include:
 
 ### POST /api/jobs
 
-Enqueue a job with optional scheduling and idempotency.
+Enqueue a job with optional schedule and idempotency protection.
 
-Request example:
+Request:
 
 ```json
 {
-  "queue_name": "emails",
-  "job_type": "send_email",
+  "queueName": "emails",
+  "jobType": "send_email",
   "payload": {
     "to": "user@example.com",
     "subject": "Welcome"
   },
-  "run_at": "2024-05-05T14:30:00Z",
+  "runAt": "2026-05-05T14:30:00Z",
   "priority": 10,
-  "max_attempts": 3,
-  "idempotency_key": "email-user-123"
+  "maxAttempts": 3,
+  "idempotencyKey": "email-user-123"
 }
 ```
 
-Field names use camelCase in JSON. The request body accepts:
+Fields:
 
-- `queueName` required
-- `jobType` required
-- `payload` required JSON object
-- `runAt` optional ISO timestamp
-- `priority` optional integer, default `0`
-- `maxAttempts` required integer greater than or equal to `1`
-- `idempotencyKey` optional string
+- `queueName`: required string, 1-128 characters
+- `jobType`: required string, 1-128 characters
+- `payload`: required JSON object
+- `runAt`: optional ISO timestamp; omitted jobs run immediately
+- `priority`: optional integer, default `0`; higher values claim first
+- `maxAttempts`: required integer, minimum `1`
+- `idempotencyKey`: optional string, maximum 255 characters
 
-Success response (200):
+Success response:
 
 ```json
 {
   "jobId": "550e8400-e29b-41d4-a716-446655440000",
   "status": "AVAILABLE",
-  "runAt": "2024-05-05T14:30:00Z",
+  "runAt": "2026-05-05T14:30:00Z",
   "deduplicated": false
 }
 ```
 
-Conflict response (409):
+Conflict response:
 
 ```json
 {
@@ -86,43 +99,13 @@ Conflict response (409):
 }
 ```
 
-Behavior summary:
+Behavior:
 
-- Same idempotency key + same payload hash: return existing job with `deduplicated=true`
-- Same idempotency key + different payload hash: return 409
-- `run_at` omitted or in the past: initial status `AVAILABLE`
-- `run_at` in the future: initial status `PENDING`
-
-### GET /api/jobs/{job_id}
-
-Return a single job with execution history, retry metadata, and DLQ details.
-
-Useful fields in the response:
-
-- `jobId`, `queueName`, `jobType`, `status`
-- `payload`, `priority`, `attemptCount`, `maxAttempts`
-- `runAt`, `createdAt`, `completedAt`
-- `lastErrorCode`, `lastErrorMessage`, `dlqReason`, `idempotencyKey`
-- `executionHistory` ordered by attempt number
-
-### GET /api/jobs
-
-List jobs with optional filtering.
-
-Query parameters:
-
-- `queueName` optional queue filter
-- `status` optional status filter
-- `limit` optional page size, default `100`
-- `offset` optional offset, default `0`
-
-### GET /api/dlq
-
-List jobs currently marked `DEAD_LETTERED`.
-
-### GET /api/queues/{queue_name}/metrics
-
-Return queue-level counts and oldest available age.
+- If `runAt` is omitted or due, the initial status is `AVAILABLE`.
+- If `runAt` is in the future, the initial status is `PENDING`.
+- Same queue + same `idempotencyKey` + same payload hash returns the original
+  job with `deduplicated=true`.
+- Same queue + same `idempotencyKey` + different payload hash returns `409`.
 
 ## Worker Endpoints
 
@@ -130,7 +113,7 @@ Return queue-level counts and oldest available age.
 
 Claim jobs for processing.
 
-Request example:
+Request:
 
 ```json
 {
@@ -140,11 +123,17 @@ Request example:
 }
 ```
 
-Response example:
+Fields:
+
+- `workerId`: required string, 1-128 characters
+- `queueNames`: required list of queue names
+- `limit`: optional integer, default `2`
+
+Response:
 
 ```json
 {
-  "claimed_jobs": [
+  "claimedJobs": [
     {
       "jobId": "550e8400-e29b-41d4-a716-446655440000",
       "queueName": "emails",
@@ -155,27 +144,30 @@ Response example:
       },
       "attemptNumber": 1,
       "maxAttempts": 3,
-      "leaseToken": "uuid-token-here",
-      "leaseExpiresAt": "2024-05-05T14:35:00Z"
+      "leaseToken": "f81606c9-7497-4b3f-bbd9-b42a4485b226",
+      "leaseExpiresAt": "2026-05-05T14:35:00Z"
     }
   ],
   "totalClaimed": 1
 }
 ```
 
-Behavior summary:
+Behavior:
 
-- Claims `AVAILABLE`, due `PENDING`, and due `RETRY_WAIT` jobs
-- Can reclaim `LEASED` jobs with expired leases
-- Transitions jobs atomically to `LEASED`
-- Creates execution history for each claim
-- Returns lease data required by worker lifecycle calls
+- Claims due `AVAILABLE`, due `PENDING`, and due `RETRY_WAIT` jobs.
+- Reclaims `LEASED` jobs whose `leaseExpiresAt` is in the past.
+- Uses database row locking with `FOR UPDATE SKIP LOCKED`.
+- Orders work by `priority DESC`, then `createdAt`.
+- Transitions each claimed job to `LEASED`.
+- Increments `attemptCount` and creates an execution history row.
+- Current heartbeat, success, and failure calls validate `workerId` ownership.
+  Heartbeat also validates that the lease has not expired.
 
 ### POST /api/worker/jobs/{job_id}/heartbeat
 
 Extend the current lease if the caller is still the lease owner.
 
-Request example:
+Request:
 
 ```json
 {
@@ -184,11 +176,27 @@ Request example:
 }
 ```
 
+Response:
+
+```json
+{
+  "jobId": "550e8400-e29b-41d4-a716-446655440000",
+  "leaseExpiresAt": "2026-05-05T14:35:30Z"
+}
+```
+
+Errors:
+
+- `400` for invalid job id
+- `404` for missing job
+- `409` if the job is not leased, the caller is not the lease owner, or the
+  lease has expired
+
 ### POST /api/worker/jobs/{job_id}/success
 
-Mark the leased job as succeeded.
+Mark a leased job as succeeded.
 
-Request example:
+Request:
 
 ```json
 {
@@ -200,11 +208,24 @@ Request example:
 }
 ```
 
+Response:
+
+```json
+{
+  "jobId": "550e8400-e29b-41d4-a716-446655440000",
+  "status": "SUCCEEDED",
+  "completedAt": "2026-05-05T14:35:10Z"
+}
+```
+
+The job must be `LEASED`, the lease must belong to `workerId`, and the state
+transition must still be legal.
+
 ### POST /api/worker/jobs/{job_id}/failure
 
-Mark the leased job as failed.
+Record a worker failure.
 
-Request example:
+Request:
 
 ```json
 {
@@ -215,27 +236,118 @@ Request example:
 }
 ```
 
-Behavior summary:
+Response for a retryable failure:
 
-- `TRANSIENT` failures with attempts left move the job to `RETRY_WAIT`
-- `PERMANENT` failures or exhausted attempts move the job to `DEAD_LETTERED`
-- Only the current lease owner can heartbeat or acknowledge completion
+```json
+{
+  "jobId": "550e8400-e29b-41d4-a716-446655440000",
+  "status": "RETRY_WAIT",
+  "attemptCount": 1,
+  "nextRunAt": "2026-05-05T14:35:20Z"
+}
+```
 
-## Admin Endpoints
+Response for a permanent or exhausted failure:
+
+```json
+{
+  "jobId": "550e8400-e29b-41d4-a716-446655440000",
+  "status": "DEAD_LETTERED",
+  "attemptCount": 3,
+  "nextRunAt": null
+}
+```
+
+Behavior:
+
+- `TRANSIENT` failures retry while attempts remain.
+- `PERMANENT` failures move directly to `DEAD_LETTERED`.
+- Exhausted attempts move to `DEAD_LETTERED` even for transient failures.
+- Retry delay uses jittered exponential backoff.
+- Execution history records result status, error details, and retry time.
+
+## Inspection and Admin Endpoints
+
+### GET /api/jobs/{job_id}
+
+Return a single job with metadata, current status, error details, and execution
+history.
+
+Response fields include:
+
+- `jobId`, `queueName`, `jobType`, `status`
+- `payload`, `priority`, `attemptCount`, `maxAttempts`
+- `runAt`, `createdAt`, `completedAt`
+- `lastErrorCode`, `lastErrorMessage`, `dlqReason`, `idempotencyKey`
+- `executionHistory`
+
+### GET /api/jobs
+
+List jobs with optional filtering.
+
+Query parameters:
+
+- `queueName`: optional queue filter
+- `status`: optional status filter
+- `limit`: optional page size, default `100`
+- `offset`: optional offset, default `0`
+
+Valid statuses:
+
+- `PENDING`
+- `AVAILABLE`
+- `LEASED`
+- `SUCCEEDED`
+- `RETRY_WAIT`
+- `DEAD_LETTERED`
+
+### GET /api/dlq
+
+List jobs currently marked `DEAD_LETTERED`.
+
+Query parameters:
+
+- `limit`: optional page size, default `100`
+- `offset`: optional offset, default `0`
 
 ### POST /api/dlq/jobs/{job_id}/requeue
 
 Move a dead-lettered job back to `AVAILABLE` for reprocessing.
 
-Behavior summary:
+Response:
 
-- Only `DEAD_LETTERED` jobs can be requeued
-- The job keeps its original payload and identity
-- Attempt count is reset and the job becomes eligible again
+```json
+{
+  "jobId": "550e8400-e29b-41d4-a716-446655440000",
+  "status": "AVAILABLE",
+  "runAt": "2026-05-05T14:40:00Z",
+  "attemptCount": 0
+}
+```
 
-## Interactive Docs
+Behavior:
 
-When the app is running:
+- Only `DEAD_LETTERED` jobs can be requeued.
+- The original job id and payload are retained.
+- `attemptCount` is reset to `0`.
+- Lease fields, completion time, DLQ reason, and last error fields are cleared.
 
-- `/docs` (Swagger UI)
-- `/redoc` (ReDoc)
+### GET /api/queues/{queue_name}/metrics
+
+Return queue-level counts and oldest available age.
+
+Response:
+
+```json
+{
+  "queueName": "emails",
+  "totalJobs": 10,
+  "availableJobs": 3,
+  "pendingJobs": 1,
+  "leasedJobs": 2,
+  "succeededJobs": 2,
+  "retryWaitJobs": 1,
+  "deadLetteredJobs": 1,
+  "oldestAvailableAgeSeconds": 42
+}
+```

@@ -18,7 +18,10 @@ class LeaseError(Exception):
     pass
 
 
-def determine_initial_status(run_at: datetime) -> JobStatus:
+def determine_initial_status(
+    run_at: datetime,
+    now: Optional[datetime] = None,
+) -> JobStatus:
     """Determine initial job status based on run_at timestamp.
 
     If run_at is in the past or present, the job is immediately available
@@ -26,11 +29,12 @@ def determine_initial_status(run_at: datetime) -> JobStatus:
 
     Args:
         run_at: The time the job should become available.
+        now: Optional reference time, primarily for deterministic tests.
 
     Returns:
         JobStatus.AVAILABLE if run_at <= now, else JobStatus.PENDING
     """
-    now = datetime.now(timezone.utc)
+    now = now or datetime.now(timezone.utc)
     return JobStatus.AVAILABLE if run_at <= now else JobStatus.PENDING
 
 
