@@ -109,10 +109,3 @@ Current architectural choice:
 ## Next Phase: Prove It Works Like a Real System
 
 The next phase is not adding random features. The priority is making the project demonstrably runnable, inspectable, and interview-ready.
-
-### Priority 1: Verify the Existing Test Suite
-
-Run:
-
-```powershell
-python -m pytest
