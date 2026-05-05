@@ -34,6 +34,18 @@ Copy-Item .env.example .env
 docker compose up -d db
 ```
 
+Create the test database
+
+The Docker Compose `db` service creates the `scheduler` database by default. The test suite, however, defaults to using `scheduler_test`. Create that database once before running tests. You can create it from the host (if you have `createdb`/`psql` available) or inside the running container:
+
+```powershell
+# From the host (connects to the mapped port 5433):
+createdb -h localhost -p 5433 -U app scheduler_test
+
+# Or run the command inside the running container:
+docker compose exec db psql -U app -c "CREATE DATABASE scheduler_test;"
+```
+
 Apply database migrations
 
 ```powershell
@@ -61,6 +73,8 @@ Notes
 - The test suite defaults `DATABASE_URL` to `postgresql+psycopg://app:app@localhost:5433/scheduler_test` in `tests/conftest.py` when not explicitly set.
 - Environment-driven settings are defined in `app/core/config.py`.
 - If you change models, add an Alembic migration under `alembic/versions/`.
+
+- Note: Docker Compose creates only the `scheduler` database by default. Create `scheduler_test` (see instructions above) before running `pytest` unless you set `DATABASE_URL` to point at a different test database.
 
 Contributing
 
