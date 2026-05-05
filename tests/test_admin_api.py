@@ -136,6 +136,13 @@ def test_get_job_detail_invalid_uuid(db_session):
     assert response.json()["detail"] == "invalid job id"
 
 
+def test_get_job_detail_whitespace_job_id(db_session):
+    """Whitespace-only job_id returns 404."""
+    response = client.get("/api/jobs/%20%20")
+    assert response.status_code == 404
+    assert response.json()["detail"] == "job not found"
+
+
 def test_get_job_detail_not_found(db_session):
     """Non-existent job returns 404."""
     missing_id = uuid.uuid4()

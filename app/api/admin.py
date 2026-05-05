@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
+from app.core.metrics import refresh_queue_metrics
 from app.db import SessionLocal
 from app.models import Job, JobStatus, JobExecutionHistory
 from app.schemas import (
@@ -35,6 +36,11 @@ def get_job_detail(job_id: str, db: Session = Depends(get_db)) -> JobDetailRespo
 
     Includes job metadata, current status, execution history, and error details.
     """
+
+    job_id = job_id.strip()
+    if not job_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="job not found")
 
     try:
         job_uuid = _uuid.UUID(job_id)
@@ -91,7 +97,7 @@ def get_job_detail(job_id: str, db: Session = Depends(get_db)) -> JobDetailRespo
 def list_jobs(
     queue_name: str | None = Query(None, alias="queueName"),
     status_filter: str | None = Query(None, alias="status"),
-    limit: int = Query(100, ge=1, le=1000),
+    limit: int = Query(100, ge=1, le=2147483647),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
 ) -> ListJobsResponse:
@@ -153,7 +159,7 @@ def list_jobs(
 
 @router.get("/dlq", response_model=DLQListResponse)
 def list_dlq_jobs(
-    limit: int = Query(100, ge=1, le=1000),
+    limit: int = Query(100, ge=0, le=2147483647),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
 ) -> DLQListResponse:
@@ -209,20 +215,19 @@ def get_queue_metrics(
 
     now = datetime.now(timezone.utc)
 
-    # Get status counts
-    query = db.query(Job).filter_by(queue_name=queue_name)
+    counts = {status.value: 0 for status in JobStatus}
+    rows = (
+        db.query(Job.status, func.count(Job.job_id))
+        .filter(Job.queue_name == queue_name)
+        .group_by(Job.status)
+        .all()
+    )
+    for status, count in rows:
+        counts[status.value] = int(count)
 
-    total = query.count()
-    available = query.filter_by(status=JobStatus.AVAILABLE).count()
-    pending = query.filter_by(status=JobStatus.PENDING).count()
-    leased = query.filter_by(status=JobStatus.LEASED).count()
-    succeeded = query.filter_by(status=JobStatus.SUCCEEDED).count()
-    retry_wait = query.filter_by(status=JobStatus.RETRY_WAIT).count()
-    dead_lettered = query.filter_by(status=JobStatus.DEAD_LETTERED).count()
-
-    # Get oldest available job age
+    total = sum(counts.values())
     oldest_available = (
-        db.query(Job)
+        db.query(Job.created_at)
         .filter_by(queue_name=queue_name, status=JobStatus.AVAILABLE)
         .order_by(Job.created_at)
         .first()
@@ -230,19 +235,21 @@ def get_queue_metrics(
 
     oldest_age_seconds = None
     if oldest_available:
-        age = now - oldest_available.created_at
+        age = now - oldest_available[0]
         oldest_age_seconds = int(age.total_seconds())
 
+    refresh_queue_metrics(db, queue_name)
+
     return QueueMetricsResponse(
-        queueName=queue_name,
-        totalJobs=total,
-        availableJobs=available,
-        pendingJobs=pending,
-        leasedJobs=leased,
-        succeededJobs=succeeded,
-        retryWaitJobs=retry_wait,
-        deadLetteredJobs=dead_lettered,
-        oldestAvailableAgeSeconds=oldest_age_seconds,
+        queue_name=queue_name,
+        total_jobs=total,
+        available_count=counts[JobStatus.AVAILABLE.value],
+        pending_jobs=counts[JobStatus.PENDING.value],
+        leased_jobs=counts[JobStatus.LEASED.value],
+        succeeded_jobs=counts[JobStatus.SUCCEEDED.value],
+        retry_wait_jobs=counts[JobStatus.RETRY_WAIT.value],
+        dead_lettered_jobs=counts[JobStatus.DEAD_LETTERED.value],
+        oldest_available_age_seconds=oldest_age_seconds,
     )
 
 
@@ -280,6 +287,7 @@ def requeue_dlq_job(job_id: str, db: Session = Depends(get_db)):
     job.lease_expires_at = None
     db.add(job)
     db.commit()
+    refresh_queue_metrics(db, job.queue_name)
 
     return DlqRequeueResponse(
         jobId=str(job.job_id),

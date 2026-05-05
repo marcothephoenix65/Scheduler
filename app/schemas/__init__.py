@@ -62,8 +62,8 @@ class WorkerClaimRequest(BaseModel):
     """Request to claim jobs for processing."""
 
     worker_id: str = Field(..., min_length=1, max_length=128, alias="workerId")
-    queue_names: list[str] = Field(..., min_length=1, alias="queueNames")
-    limit: int = Field(2, ge=1, le=100)
+    queue_names: list[str] = Field(..., alias="queueNames")
+    limit: int = Field(2, ge=-1, le=2147483647)
 
     model_config = {"populate_by_name": True}
 
@@ -189,7 +189,7 @@ class QueueMetricsResponse(BaseModel):
 
     queue_name: str = Field(..., alias="queueName")
     total_jobs: int = Field(..., alias="totalJobs")
-    available_jobs: int = Field(..., alias="availableJobs")
+    available_count: int = Field(..., alias="availableJobs")
     pending_jobs: int = Field(..., alias="pendingJobs")
     leased_jobs: int = Field(..., alias="leasedJobs")
     succeeded_jobs: int = Field(..., alias="succeededJobs")

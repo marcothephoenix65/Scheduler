@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from time import perf_counter
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import JSONResponse
@@ -12,6 +13,12 @@ from app.schemas import (
     DlqRequeueResponse,
 )
 from app.core.idempotency import compute_request_hash
+from app.core.metrics import (
+    ENQUEUE_LATENCY_SECONDS,
+    JOBS_DUPLICATE_ENQUEUE_TOTAL,
+    JOBS_ENQUEUED_TOTAL,
+    refresh_queue_metrics,
+)
 from app.db import SessionLocal
 from app.models import Job, JobStatus
 import uuid as _uuid
@@ -30,6 +37,7 @@ def get_db():
 @router.post(
     "/jobs",
     response_model=EnqueueJobResponse,
+    status_code=status.HTTP_200_OK,
     responses={409: {"model": ConflictErrorResponse}},
 )
 def enqueue_job(req: EnqueueJobRequest, db: Session = Depends(get_db)) -> EnqueueJobResponse:
@@ -43,6 +51,7 @@ def enqueue_job(req: EnqueueJobRequest, db: Session = Depends(get_db)) -> Enqueu
     - otherwise insert a new job (AVAILABLE if run_at <= now, else PENDING)
     """
 
+    started_at = perf_counter()
     request_hash = compute_request_hash(req.payload)
     now = datetime.now(timezone.utc)
     run_at = req.run_at or now
@@ -56,12 +65,20 @@ def enqueue_job(req: EnqueueJobRequest, db: Session = Depends(get_db)) -> Enqueu
         )
         if existing:
             if existing.request_hash == request_hash:
+                JOBS_DUPLICATE_ENQUEUE_TOTAL.labels(
+                    queue_name=req.queue_name, outcome="deduplicated"
+                ).inc()
+                ENQUEUE_LATENCY_SECONDS.observe(perf_counter() - started_at)
                 return EnqueueJobResponse(
                     jobId=str(existing.job_id),
                     status=existing.status.value,
                     runAt=existing.run_at,
                     deduplicated=True,
                 )
+            JOBS_DUPLICATE_ENQUEUE_TOTAL.labels(
+                queue_name=req.queue_name, outcome="conflict"
+            ).inc()
+            ENQUEUE_LATENCY_SECONDS.observe(perf_counter() - started_at)
             return JSONResponse(
                 status_code=status.HTTP_409_CONFLICT,
                 content=ConflictErrorResponse(
@@ -86,6 +103,11 @@ def enqueue_job(req: EnqueueJobRequest, db: Session = Depends(get_db)) -> Enqueu
         db.add(job)
         db.commit()
         db.refresh(job)
+        JOBS_ENQUEUED_TOTAL.labels(
+            queue_name=job.queue_name, status=job.status.value
+        ).inc()
+        refresh_queue_metrics(db, job.queue_name)
+        ENQUEUE_LATENCY_SECONDS.observe(perf_counter() - started_at)
     except IntegrityError:
         db.rollback()
         # Another request may have inserted the idempotency row concurrently.
@@ -96,12 +118,20 @@ def enqueue_job(req: EnqueueJobRequest, db: Session = Depends(get_db)) -> Enqueu
                 .one()
             )
             if existing.request_hash == request_hash:
+                JOBS_DUPLICATE_ENQUEUE_TOTAL.labels(
+                    queue_name=req.queue_name, outcome="deduplicated"
+                ).inc()
+                ENQUEUE_LATENCY_SECONDS.observe(perf_counter() - started_at)
                 return EnqueueJobResponse(
                     jobId=str(existing.job_id),
                     status=existing.status.value,
                     runAt=existing.run_at,
                     deduplicated=True,
                 )
+            JOBS_DUPLICATE_ENQUEUE_TOTAL.labels(
+                queue_name=req.queue_name, outcome="conflict"
+            ).inc()
+            ENQUEUE_LATENCY_SECONDS.observe(perf_counter() - started_at)
             return JSONResponse(
                 status_code=status.HTTP_409_CONFLICT,
                 content=ConflictErrorResponse(
@@ -163,6 +193,7 @@ def requeue_dead_lettered_job(job_id: str, db: Session = Depends(get_db)) -> Dlq
     db.add(job)
     db.commit()
     db.refresh(job)
+    refresh_queue_metrics(db, job.queue_name)
 
     return DlqRequeueResponse(
         jobId=str(job.job_id),

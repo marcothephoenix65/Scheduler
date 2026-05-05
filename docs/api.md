@@ -12,6 +12,26 @@ Response:
 {"status":"ok"}
 ```
 
+## Observability
+
+### GET /metrics
+
+Returns Prometheus exposition format for runtime counters, gauges, and histograms.
+
+Useful metric families include:
+
+- `scheduler_jobs_enqueued_total`
+- `scheduler_duplicate_enqueue_hits_total`
+- `scheduler_jobs_claimed_total`
+- `scheduler_jobs_succeeded_total`
+- `scheduler_jobs_failed_total`
+- `scheduler_jobs_dead_lettered_total`
+- `scheduler_queue_job_depth`
+- `scheduler_queue_oldest_available_job_age_seconds`
+- `scheduler_enqueue_latency_seconds`
+- `scheduler_claim_latency_seconds`
+- `scheduler_job_end_to_end_latency_seconds`
+
 ## Producer Endpoints
 
 ### POST /api/jobs

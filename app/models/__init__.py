@@ -105,15 +105,15 @@ class JobExecutionHistory(Base):
         UUID(as_uuid=True), ForeignKey("jobs.job_id", ondelete="CASCADE"), nullable=False
     )
     attempt_number: Mapped[int] = mapped_column(Integer, nullable=False)
-    worker_id: Mapped[str] = mapped_column(String(128), nullable=False)
-    leased_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False)
-    lease_expired_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False)
+    worker_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    leased_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True)
+    lease_expired_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True)
     heartbeat_count: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default=text("0"))
-    started_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False)
+    started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True)
     result_status: Mapped[str | None] = mapped_column(

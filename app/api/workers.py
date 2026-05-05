@@ -1,12 +1,25 @@
 """Worker API endpoints for claiming and processing jobs."""
 
 from datetime import datetime, timedelta, timezone
+from time import perf_counter
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.metrics import (
+    CLAIM_LATENCY_SECONDS,
+    END_TO_END_LATENCY_SECONDS,
+    JOBS_CLAIMED_TOTAL,
+    JOBS_DEAD_LETTERED_TOTAL,
+    JOBS_FAILED_TOTAL,
+    JOBS_RETRIED_TOTAL,
+    JOBS_SUCCEEDED_TOTAL,
+    LEASE_EXPIRATIONS_TOTAL,
+    refresh_queue_metrics,
+    refresh_queue_metrics_for_jobs,
+)
 from app.core.retry import compute_next_retry_delay_seconds, resolve_retry_policy
 from app.core.state import transition_job_state, LeaseError, InvalidTransition
 from app.db import SessionLocal
@@ -54,6 +67,7 @@ def claim_jobs(
     Only the current lease owner can later heartbeat/ack this job.
     """
 
+    started_at = perf_counter()
     now = datetime.now(timezone.utc)
     lease_expires_at = now + timedelta(seconds=settings.lease_duration_seconds)
 
@@ -87,9 +101,17 @@ def claim_jobs(
     eligible_jobs = db.execute(stmt).scalars().all()
 
     claimed_jobs_info = []
+    touched_queues: set[str] = set()
 
     for job in eligible_jobs:
         try:
+            if (
+                job.status == JobStatus.LEASED
+                and job.lease_expires_at is not None
+                and job.lease_expires_at < now
+            ):
+                LEASE_EXPIRATIONS_TOTAL.labels(queue_name=job.queue_name).inc()
+
             # Transition to LEASED, which also:
             # - increments attempt_count
             # - creates an execution history record with worker_id
@@ -106,6 +128,8 @@ def claim_jobs(
             # Create a lease token: a unique identifier for this specific lease
             # Workers must include this token in ack/heartbeat to prove they still own it
             lease_token = str(uuid.uuid4())
+            JOBS_CLAIMED_TOTAL.labels(queue_name=job.queue_name).inc()
+            touched_queues.add(job.queue_name)
 
             claimed_jobs_info.append(
                 ClaimedJobInfo(
@@ -124,6 +148,9 @@ def claim_jobs(
             # Another worker may have already claimed this job between SELECT and UPDATE
             # Skip it silently (FOR UPDATE SKIP LOCKED should minimize this)
             continue
+
+    refresh_queue_metrics_for_jobs(db, touched_queues)
+    CLAIM_LATENCY_SECONDS.observe(perf_counter() - started_at)
 
     return WorkerClaimResponse(
         claimed_jobs=claimed_jobs_info,
@@ -180,6 +207,7 @@ def heartbeat_job(job_id: str, req: HeartbeatRequest, db: Session = Depends(get_
 
     db.add(job)
     db.commit()
+    refresh_queue_metrics(db, job.queue_name)
 
     return HeartbeatResponse(jobId=str(job.job_id), leaseExpiresAt=job.lease_expires_at)
 
@@ -222,6 +250,12 @@ def success_job(job_id: str, req: SuccessRequest, db: Session = Depends(get_db))
         eh.result_status = "SUCCEEDED"
         db.add(eh)
         db.commit()
+
+    JOBS_SUCCEEDED_TOTAL.labels(queue_name=job.queue_name).inc()
+    END_TO_END_LATENCY_SECONDS.labels(outcome="succeeded").observe(
+        (now - job.created_at).total_seconds()
+    )
+    refresh_queue_metrics(db, job.queue_name)
 
     return SuccessResponse(jobId=str(job.job_id), status=job.status.value, completedAt=job.completed_at)
 
@@ -278,6 +312,17 @@ def failure_job(job_id: str, req: FailureRequest, db: Session = Depends(get_db))
             db.add(eh)
             db.commit()
 
+        JOBS_FAILED_TOTAL.labels(
+            queue_name=job.queue_name, failure_type=failure_type).inc()
+        JOBS_DEAD_LETTERED_TOTAL.labels(
+            queue_name=job.queue_name,
+            reason="max_attempts" if at_max and failure_type != "PERMANENT" else "permanent",
+        ).inc()
+        END_TO_END_LATENCY_SECONDS.labels(outcome="dead_lettered").observe(
+            (now - job.created_at).total_seconds()
+        )
+        refresh_queue_metrics(db, job.queue_name)
+
         return FailureResponse(jobId=str(job.job_id), status=job.status.value, attemptCount=job.attempt_count, nextRunAt=None)
 
     # transient failure -> schedule retry using resolved retry policy
@@ -308,5 +353,10 @@ def failure_job(job_id: str, req: FailureRequest, db: Session = Depends(get_db))
         db.add(eh)
 
     db.commit()
+
+    JOBS_FAILED_TOTAL.labels(queue_name=job.queue_name,
+                             failure_type=failure_type).inc()
+    JOBS_RETRIED_TOTAL.labels(queue_name=job.queue_name).inc()
+    refresh_queue_metrics(db, job.queue_name)
 
     return FailureResponse(jobId=str(job.job_id), status=job.status.value, attemptCount=job.attempt_count, nextRunAt=next_run)
