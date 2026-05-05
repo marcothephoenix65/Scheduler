@@ -38,7 +38,12 @@ BACKOFF_MULTIPLIER=3
 MAX_BACKOFF_SECONDS=600
 BACKOFF_JITTER_MIN_FACTOR=0.8
 BACKOFF_JITTER_MAX_FACTOR=1.2
+RETRY_OVERRIDES_BY_QUEUE={"emails":{"initial_backoff_seconds":10,"backoff_multiplier":2,"max_backoff_seconds":300}}
+RETRY_OVERRIDES_BY_JOB_TYPE={"send_email":{"initial_backoff_seconds":5,"backoff_multiplier":4,"max_backoff_seconds":900}}
 ```
+
+`RETRY_OVERRIDES_BY_QUEUE` and `RETRY_OVERRIDES_BY_JOB_TYPE` are JSON objects.
+Job-type overrides take precedence over queue overrides when both exist.
 
 ## Docker
 

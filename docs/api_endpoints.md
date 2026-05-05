@@ -23,7 +23,7 @@ Admin / Inspection
 - `GET /api/jobs/{job_id}` — Detailed job information including execution history and error details.
 - `GET /api/jobs` — List jobs with optional `queueName` and `status` filters, supports `limit` and `offset`.
 - `GET /api/dlq` — List dead-lettered jobs.
-- `POST /api/dlq/jobs/{job_id}/requeue` — Requeue a dead-lettered job (reset attempts and set AVAILABLE).
+- `POST /api/dlq/jobs/{job_id}/requeue` — Requeue a dead-lettered job (reset attempts, set AVAILABLE, and preserve `runAt`).
 - `GET /api/queues/{queue_name}/metrics` — Queue-level counts and oldest available age.
 
 Notes

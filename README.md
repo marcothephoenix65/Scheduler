@@ -73,11 +73,6 @@ http://localhost:8000/docs
 http://localhost:8000/health
 ```
 
-Run locally / Local API docs:
-
-- Start the local server with the command above.
-- Open the API docs at: http://localhost:8000/docs
-
 Expected health response:
 
 ```json
@@ -153,6 +148,8 @@ Optional retry and lease settings:
 - `MAX_BACKOFF_SECONDS`, default `600`
 - `BACKOFF_JITTER_MIN_FACTOR`, default `0.8`
 - `BACKOFF_JITTER_MAX_FACTOR`, default `1.2`
+- `RETRY_OVERRIDES_BY_QUEUE`, optional JSON object keyed by queue name
+- `RETRY_OVERRIDES_BY_JOB_TYPE`, optional JSON object keyed by job type
 
 The `db` service in `docker-compose.yml` maps host port `5433` to container
 port `5432`.
@@ -177,6 +174,8 @@ Development and contributor docs:
 
 - Developer setup: [docs/development.md](docs/development.md)
 - API endpoints summary: [docs/api_endpoints.md](docs/api_endpoints.md)
+
+For the canonical local startup and API doc links, use [docs/README.md](docs/README.md).
 
 ## Project Structure
 

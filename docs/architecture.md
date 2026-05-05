@@ -12,9 +12,9 @@ acknowledge success or failure.
 ## Core Components
 
 - `app.main`: FastAPI app wiring and health check.
-- `app.api.jobs`: enqueue and DLQ requeue route definitions.
+- `app.api.jobs`: enqueue route definitions.
 - `app.api.workers`: claim, heartbeat, success, and failure routes.
-- `app.api.admin`: job detail, job list, DLQ list, queue metrics, and requeue.
+- `app.api.admin`: job detail, job list, DLQ list, queue metrics, and DLQ requeue.
 - `app.api.metrics`: Prometheus metrics endpoint.
 - `app.core.state`: shared state transition and lease ownership checks.
 - `app.core.retry`: retry policy resolution and jittered backoff.

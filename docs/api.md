@@ -329,6 +329,7 @@ Behavior:
 
 - Only `DEAD_LETTERED` jobs can be requeued.
 - The original job id and payload are retained.
+- The original `runAt` value is retained, so a requeued job is claimable immediately only if that timestamp is already due.
 - `attemptCount` is reset to `0`.
 - Lease fields, completion time, DLQ reason, and last error fields are cleared.
 
