@@ -166,12 +166,12 @@ property-based invariants.
 
 ## Documentation
 
-- [API Reference](docs/api.md)
-- [Architecture and Guarantees](docs/architecture.md)
-- [Job State Machine](docs/state-machine.md)
-- [Idempotency Guide](docs/idempotency.md)
-- [Database Schema and Indexes](docs/database.md)
-- [Operations and Runbook](docs/operations.md)
+- Docs index: [docs/README.md](docs/README.md)
+
+Development and contributor docs:
+
+- Developer setup: [docs/development.md](docs/development.md)
+- API endpoints summary: [docs/api_endpoints.md](docs/api_endpoints.md)
 
 ## Project Structure
 
