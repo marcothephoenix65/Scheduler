@@ -1,46 +1,4 @@
 Yes. Now the task is **prove the system’s invariants**, not just run random tests.
-
-Your two changes look directionally correct: `success_job` and `failure_job` now reject expired leases, and the worker docs describe ownership as `workerId + lease expiration`, not lease token proof. 
-
-## Step 0: fix/verify one possible mismatch
-
-In your worker docs, you say:
-
-```text
-limit: 0 means no limit
-```
-
-But the code does:
-
-```python
-.limit(req.limit)
-```
-
-If `req.limit == 0`, that likely means **return zero jobs**, not unlimited. 
-
-So either:
-
-### Option A: simplest
-
-Change docs to:
-
-```text
-limit: N means claim at most N jobs.
-```
-
-and require `limit >= 1`.
-
-### Option B: implement no-limit semantics
-
-Do something like:
-
-```python
-if req.limit > 0:
-    stmt = stmt.limit(req.limit)
-```
-
-Do not leave this mismatch. It is small but embarrassing because Swagger/docs would lie.
-
 ---
 
 # Correctness validation plan
@@ -555,7 +513,7 @@ Your project is “fully validated” when this is true:
 Do this order:
 
 ```text
-1. Fix/verify limit behavior mismatch.
+1. 
 2. Add tests for expired success/failure ack.
 3. Run full pytest.
 4. Add crash-recovery demo.

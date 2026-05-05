@@ -10,7 +10,7 @@ from app.api.metrics import router as metrics_router
 description = """
 ## A Reliable Job Scheduler
 
-A distributed, production-grade job scheduling system built with FastAPI and PostgreSQL.
+A reliable backend job scheduling system built with FastAPI and PostgreSQL.
 
 ### Core Features
 
@@ -49,11 +49,6 @@ app = FastAPI(
         "name": "Job Scheduler Support",
         "url": "https://github.com/marcothephoenix65/Scheduler",
     },
-    servers=[
-        {"url": "http://localhost:8000", "description": "Development"},
-        {"url": "https://api.example.com",
-            "description": "Production (example)"},
-    ],
 )
 
 
@@ -68,7 +63,7 @@ def health() -> dict[str, str]:
     """
     Simple health check endpoint for monitoring and load balancer integration.
 
-    Returns OK if the service is running and database connections are established.
+    Returns OK if the API process is running.
     """
     return {"status": "ok"}
 
