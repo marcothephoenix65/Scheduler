@@ -1,6 +1,6 @@
 # API Endpoints — Summary
 
-This page summarizes the HTTP API endpoints exposed by the Scheduler service. For full request/response schemas, see `app/schemas.py` and the running OpenAPI UI (`/docs`). JSON fields use camelCase aliases (e.g. `queueName`, `workerId`).
+This page summarizes the HTTP API endpoints exposed by the Scheduler service. For full request/response schemas, see `app/schemas/` and the running OpenAPI UI (`/docs`). JSON fields use camelCase aliases (e.g. `queueName`, `workerId`).
 
 Public health/metrics
 
@@ -30,4 +30,4 @@ Notes
 
 - Endpoints that operate on `job_id` expect a UUID string and will return `400` for invalid UUIDs.
 - Many operations perform `SELECT ... FOR UPDATE` to ensure correct concurrent behaviour and will return `409` on invalid state or lease ownership violations.
-- For exact input/output models, consult the Pydantic/typing models in `app/schemas.py` and the OpenAPI UI.
+- For exact input/output models, consult the Pydantic/typing models in `app/schemas/` and the OpenAPI UI.

@@ -86,8 +86,7 @@ Jobs are claimed in priority order (highest first), then by creation time (FIFO 
 
 ## Limits
 
-- `limit: 0` means no limit (claim all eligible jobs)
-- `limit: N > 0` means claim at most N jobs
+- `limit: N` means claim at most N jobs (N >= 1)
 - Default limit is 2 jobs per call
 
 ## Return Value

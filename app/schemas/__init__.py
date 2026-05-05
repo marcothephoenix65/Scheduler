@@ -133,9 +133,9 @@ class WorkerClaimRequest(BaseModel):
     )
     limit: int = Field(
         2,
-        ge=-1,
+        ge=1,
         le=2147483647,
-        description="Max jobs to claim in one call. Use 0 for unlimited (claim all available). Default 2."
+        description="Max jobs to claim in one call. Claim at most N jobs. Default 2."
     )
 
     model_config = {"populate_by_name": True}
