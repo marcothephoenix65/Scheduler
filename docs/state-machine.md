@@ -48,7 +48,7 @@ a new execution attempt.
 | `LEASED` | `SUCCEEDED` | Current lease owner reports success |
 | `LEASED` | `RETRY_WAIT` | Current lease owner reports transient failure with attempts left |
 | `LEASED` | `DEAD_LETTERED` | Permanent failure or exhausted attempts |
-| `DEAD_LETTERED` | `AVAILABLE` | Admin requeue (preserves `runAt`; claimable once due) |
+| `DEAD_LETTERED` | `AVAILABLE` | Admin requeue (resets `attemptCount` to 0, clears lease/error fields, preserves `runAt`) |
 
 ## Lease Rules
 

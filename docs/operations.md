@@ -140,6 +140,12 @@ $claimedJobId = ($claim.claimedJobs)[0].jobId
 Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/worker/jobs/$claimedJobId/success" -Body $successBody -ContentType "application/json"
 ```
 
+Inspect it:
+
+```powershell
+Invoke-RestMethod -Method Get -Uri "http://127.0.0.1:8000/api/jobs/$claimedJobId"
+```
+
 Inspect:
 
 ```powershell

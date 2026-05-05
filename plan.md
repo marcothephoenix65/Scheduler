@@ -215,12 +215,15 @@ dead-letter job -> requeue -> claim -> success/failure
 Expected:
 
 ```text
-DEAD_LETTERED -> AVAILABLE/PENDING
-attempt_count behavior matches your intended design
-dlq_reason cleared or intentionally preserved
+DEAD_LETTERED -> AVAILABLE
+attempt_count reset to 0 (grants full retry budget again)
+dlq_reason cleared
+lease fields cleared
+completion time cleared
+last error fields cleared
 ```
 
-Be careful here: decide whether requeue resets `attempt_count` or preserves it. Either is defensible, but it must be explicit.
+**Decision**: Requeue resets `attemptCount` to 0, giving the job a fresh retry budget. This allows operators to fix underlying issues and retry exhausted jobs.
 
 ---
 
