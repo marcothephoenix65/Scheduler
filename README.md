@@ -63,15 +63,20 @@ python -m alembic upgrade head
 6. Start the API.
 
 ```powershell
-python -m uvicorn app.main:app --reload
+uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
 7. Open the local docs and health check.
 
 ```text
-http://127.0.0.1:8000/docs
-http://127.0.0.1:8000/health
+http://localhost:8000/docs
+http://localhost:8000/health
 ```
+
+Run locally / Local API docs:
+
+- Start the local server with the command above.
+- Open the API docs at: http://localhost:8000/docs
 
 Expected health response:
 
