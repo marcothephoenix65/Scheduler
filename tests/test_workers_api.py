@@ -6,7 +6,6 @@ from datetime import datetime, timedelta, timezone
 from fastapi.testclient import TestClient
 
 import app.api.workers as workers_module
-from app.core.config import settings
 from app.core.state import InvalidTransition, transition_job_state
 from app.main import app
 from app.models import Job, JobExecutionHistory, JobStatus
@@ -658,6 +657,9 @@ def test_worker_success_rejects_expired_lease(db_session):
     assert response.status_code == 409
     assert response.json()["detail"] == "lease expired"
 
+    db_session.refresh(job)
+    assert job.status == JobStatus.LEASED
+
 
 def test_worker_failure_rejects_expired_lease(db_session):
     job = make_job(
@@ -680,6 +682,9 @@ def test_worker_failure_rejects_expired_lease(db_session):
 
     assert response.status_code == 409
     assert response.json()["detail"] == "lease expired"
+
+    db_session.refresh(job)
+    assert job.status == JobStatus.LEASED
 
 
 def test_worker_success_maps_transition_value_error_to_404(db_session, monkeypatch):

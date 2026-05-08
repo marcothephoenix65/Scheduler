@@ -10,19 +10,14 @@ This module covers:
 
 from __future__ import annotations
 
-import json
 import threading
 import time
-import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Optional
-from unittest.mock import MagicMock, patch
+import string
 
 import pytest
-from hypothesis import assume, given, settings as hypo_settings, HealthCheck, strategies as st
-from sqlalchemy import select, text
-from sqlalchemy.exc import IntegrityError
-import string
+from unittest.mock import patch
+from hypothesis import assume, given, settings as hypo_settings, strategies as st
 
 from app.core.config import RetryPolicyConfig, settings
 from app.core.idempotency import compute_request_hash
@@ -37,7 +32,7 @@ from app.core.state import (
     determine_initial_status,
     transition_job_state,
 )
-from app.db import SessionLocal, engine
+from app.db import SessionLocal
 from app.models import Job, JobExecutionHistory, JobStatus
 
 

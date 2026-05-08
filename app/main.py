@@ -1,5 +1,4 @@
 from fastapi import FastAPI
-from fastapi.openapi.utils import get_openapi
 
 from app.api.jobs import router as jobs_router
 from app.api.workers import router as workers_router

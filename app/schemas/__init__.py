@@ -474,20 +474,3 @@ class QueueMetricsResponse(BaseModel):
     )
 
     model_config = {"populate_by_name": True}
-
-
-class DLQListResponse(BaseModel):
-    """Response for listing dead-lettered jobs."""
-
-    jobs: list[dict[str, Any]] = Field(
-        ...,
-        description="Array of dead-lettered job summaries."
-    )
-    total: int = Field(
-        ...,
-        description="Total number of dead-lettered jobs."
-    )
-    limit: int = Field(..., description="Limit parameter from request.")
-    offset: int = Field(..., description="Offset parameter from request.")
-
-    model_config = {"populate_by_name": True}

@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-from typing import Any
 
 
 def compute_request_hash(payload: dict) -> str:

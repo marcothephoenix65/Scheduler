@@ -226,7 +226,6 @@ def test_integrity_error_with_idempotency_conflict(monkeypatch, db_session):
     but with a different request_hash; the API should return 409 conflict."""
     from types import SimpleNamespace
     from app.api import jobs as jobs_module
-    from app.core.idempotency import compute_request_hash
     from sqlalchemy.exc import IntegrityError
 
     payload = {"orderId": 501, "amount": 800}

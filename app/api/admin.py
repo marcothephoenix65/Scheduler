@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.metrics import refresh_queue_metrics
@@ -381,8 +381,8 @@ def get_queue_metrics(
         .group_by(Job.status)
         .all()
     )
-    for status, count in rows:
-        counts[status.value] = int(count)
+    for st, count in rows:
+        counts[st.value] = int(count)
 
     total = sum(counts.values())
     oldest_available = (
