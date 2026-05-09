@@ -1,11 +1,11 @@
-Yes. Now the task is **prove the system’s invariants**, not just run random tests.
+This plan tracks how to prove the system's invariants, not just run random tests.
 ---
 
 # Correctness validation plan
 
 ## 1. Define the invariants explicitly
 
-Before tests, write the invariants. Otherwise you are testing behavior without knowing what “correct” means.
+Before tests, write the invariants. Otherwise you are testing behavior without knowing what "correct" means.
 
 Use these as your core invariants:
 
@@ -68,17 +68,14 @@ Then:
 python -m pytest --cov=app --cov-report=term-missing
 ```
 
-Then lint/type checks if you have them:
+Then run the configured lint check:
 
 ```bash
 ruff check .
 ```
 
-```bash
-mypy app
-```
-
-If you do not have `ruff`/`mypy` configured, do not spend a day setting them up. Tests and demos matter more.
+If a type checker is added later, run it here. Do not add new tooling just to
+finish this validation pass; tests and demos matter more.
 
 ---
 
@@ -435,8 +432,8 @@ GET /docs
 GET /metrics
 POST /api/jobs
 POST /api/worker/claim
-POST /api/worker/jobs/{id}/success
-GET /api/jobs/{id}
+POST /api/worker/jobs/{job_id}/success
+GET /api/jobs/{job_id}
 ```
 
 The key test is:
@@ -447,7 +444,7 @@ If no, the project is not packaged.
 
 ---
 
-# The three demo scripts I would create
+# Demo scripts
 
 ## 1. `scripts/demo_lifecycle.py`
 
@@ -483,13 +480,13 @@ no double-claim
 all jobs terminal
 ```
 
-These are more useful than another 20 tiny unit tests because they prove the whole system works.
+These scripts prove the whole system behavior across the public API.
 
 ---
 
 # Final checklist before freezing
 
-Your project is “fully validated” when this is true:
+Your project is "fully validated" when this is true:
 
 ```text
 [ ] Full pytest suite passes
@@ -516,14 +513,13 @@ Your project is “fully validated” when this is true:
 Do this order:
 
 ```text
-1. 
-2. Add tests for expired success/failure ack.
-3. Run full pytest.
-4. Add crash-recovery demo.
-5. Add concurrent-worker demo.
-6. Clean README/demo commands.
-7. Freeze project.
-8. Move to DSA.
+1. Keep the targeted expired-lease and valid-lease tests green.
+2. Run full pytest.
+3. Run the lifecycle, crash-recovery, and concurrent-worker demos.
+4. Verify README clean-machine commands on a fresh database volume.
+5. Keep Swagger docs, README, and `docs/` references in sync with code.
+6. Freeze project.
+7. Move to DSA.
 ```
 
-That is the path to “system correctness” without falling back into feature creep.
+That is the path to "system correctness" without falling back into feature creep.

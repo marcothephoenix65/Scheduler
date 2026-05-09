@@ -1,31 +1,39 @@
-# Scheduler — Documentation Index
+# Scheduler Documentation Index
 
 This folder contains the canonical documentation for the Scheduler project.
 
-Core docs:
+## Reading Order
 
-- [Architecture and Guarantees](architecture.md)
-- [API Reference (detailed)](api.md)
-- [API Endpoints (summary)](api_endpoints.md)
-- [Job State Machine](state-machine.md)
-- [Idempotency Guide](idempotency.md)
-- [Database Schema and Indexes](database.md)
-- [Operations and Runbook](operations.md)
+1. [Developer setup](development.md) - install dependencies, start PostgreSQL,
+   apply migrations, and run tests.
+2. [Operations and runbook](operations.md) - day-to-day commands, smoke tests,
+   demo scripts, and troubleshooting.
+3. [Architecture and guarantees](architecture.md) - reliability model, leasing,
+   retry behavior, and current project scope.
+4. [API reference](api.md) - detailed request and response behavior.
+5. [API endpoints summary](api_endpoints.md) - compact endpoint inventory.
+6. [Job state machine](state-machine.md) - lifecycle states and legal
+   transitions.
+7. [Idempotency guide](idempotency.md) - queue-scoped idempotency behavior.
+8. [Database schema and indexes](database.md) - tables, constraints, indexes,
+   and migration commands.
 
-Developer docs:
-
-- [Developer setup and running tests](development.md)
-
-Quick links:
+## Local Links
 
 - Health check: `GET /health`
-- Metrics: `GET /metrics`
+- Prometheus metrics: `GET /metrics`
+- OpenAPI UI: `http://127.0.0.1:8000/docs`
+- ReDoc UI: `http://127.0.0.1:8000/redoc`
 
-Run locally / Local API docs:
+## Local Startup
 
-- Start the local server:
-	`uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload`
-- Open the API docs in your browser at: http://localhost:8000/docs
-- Open the alternate docs view at: http://localhost:8000/redoc
+```powershell
+.\.venv\Scripts\Activate.ps1
+docker compose up -d db
+python -m alembic upgrade head
+python -m uvicorn app.main:app --reload
+```
 
-If you are contributing, start with [development.md](development.md) to set up your environment.
+Use [development.md](development.md) for first-time setup. Use
+[operations.md](operations.md) for smoke tests, demo scripts, and routine
+maintenance commands.

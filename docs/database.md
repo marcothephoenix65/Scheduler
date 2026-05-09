@@ -55,8 +55,6 @@ Important columns:
 - `result_status`: `SUCCEEDED`, `RETRY_WAIT`, or `DEAD_LETTERED`
 - `error_code`, `error_message`: failure metadata
 - `next_retry_at`: retry eligibility timestamp when applicable
-- `lease_expired_at`: lease expiration snapshot for the attempt
-- `heartbeat_count`: number of heartbeat extensions during the attempt
 
 Rows cascade when the parent job is deleted.
 

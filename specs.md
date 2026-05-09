@@ -96,7 +96,8 @@ Completed areas:
 - Prometheus metrics endpoint
 - Dockerfile
 - Docker Compose setup
-- README and operations documentation
+- README and documentation set
+- Lifecycle, crash-recovery, and concurrent-worker demo scripts
 - Test coverage for core reliability paths
 
 Current architectural choice:
@@ -106,6 +107,8 @@ Current architectural choice:
 - This keeps V1 simpler and easier to reason about.
 - Tradeoff: an expired leased job may remain visibly `LEASED` until a worker polls that queue again.
 
-## Next Phase: Prove It Works Like a Real System
+## Current Validation Focus
 
-The next phase is not adding random features. The priority is making the project demonstrably runnable, inspectable, and interview-ready.
+The priority is keeping the project demonstrably runnable, inspectable, and
+interview-ready. New work should preserve the correctness contract, keep the
+tests green, and keep README/OpenAPI/docs examples synchronized with code.

@@ -72,6 +72,15 @@ python -m alembic upgrade head
 
 ## Tests
 
+The test suite uses `scheduler_test`. A fresh Compose volume creates that
+database automatically, but migrations must be applied to it:
+
+```powershell
+$env:DATABASE_URL = "postgresql+psycopg://app:app@localhost:5433/scheduler_test"
+python -m alembic upgrade head
+Remove-Item Env:\DATABASE_URL
+```
+
 Run all tests:
 
 ```powershell
@@ -144,6 +153,28 @@ Inspect it:
 
 ```powershell
 Invoke-RestMethod -Method Get -Uri "http://127.0.0.1:8000/api/jobs/$claimedJobId"
+```
+
+## Demo Scripts
+
+The demo scripts use only the Python standard library and expect the API at
+`http://127.0.0.1:8000` unless `SCHEDULER_API_URL` or `--base-url` is set.
+
+```powershell
+python scripts/demo_lifecycle.py
+python scripts/demo_crash_recovery.py
+python scripts/demo_concurrent_workers.py --jobs 100 --workers 10
+```
+
+The crash recovery demo waits for the current lease to expire. For a shorter
+local run, start the API with a short lease and deterministic retry delay:
+
+```powershell
+$env:LEASE_DURATION_SECONDS = "2"
+$env:INITIAL_BACKOFF_SECONDS = "1"
+$env:BACKOFF_JITTER_MIN_FACTOR = "1"
+$env:BACKOFF_JITTER_MAX_FACTOR = "1"
+python -m uvicorn app.main:app --reload
 ```
 
 ## Common Checks

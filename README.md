@@ -39,7 +39,13 @@ python -m pip install -r requirements-dev.txt
 
 3. Create local config.
 
-Create a `.env` file with at least the database URL:
+Copy the example file, then review the database URL:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+The minimum required value is:
 
 ```env
 DATABASE_URL=postgresql+psycopg://app:app@localhost:5433/scheduler
@@ -241,6 +247,16 @@ port `5432`.
 
 ## Testing
 
+The test suite uses the `scheduler_test` database. A fresh Docker Compose
+volume creates it automatically from `db/initdb/01-create-test-db.sql`, but it
+still needs the current Alembic schema:
+
+```powershell
+$env:DATABASE_URL = "postgresql+psycopg://app:app@localhost:5433/scheduler_test"
+python -m alembic upgrade head
+Remove-Item Env:\DATABASE_URL
+```
+
 Run the full test suite:
 
 ```powershell
@@ -259,14 +275,17 @@ property-based invariants.
 
 ## Documentation
 
-- Docs index: [docs/README.md](docs/README.md)
+Start with the docs index, then move through the references in this order:
 
-Development and contributor docs:
-
-- Developer setup: [docs/development.md](docs/development.md)
-- API endpoints summary: [docs/api_endpoints.md](docs/api_endpoints.md)
-
-For the canonical local startup and API doc links, use [docs/README.md](docs/README.md).
+1. Docs index: [docs/README.md](docs/README.md)
+2. Development setup: [docs/development.md](docs/development.md)
+3. Operations and runbook: [docs/operations.md](docs/operations.md)
+4. Architecture and guarantees: [docs/architecture.md](docs/architecture.md)
+5. API reference: [docs/api.md](docs/api.md)
+6. API endpoint summary: [docs/api_endpoints.md](docs/api_endpoints.md)
+7. Job state machine: [docs/state-machine.md](docs/state-machine.md)
+8. Idempotency guide: [docs/idempotency.md](docs/idempotency.md)
+9. Database schema and indexes: [docs/database.md](docs/database.md)
 
 ## Project Structure
 

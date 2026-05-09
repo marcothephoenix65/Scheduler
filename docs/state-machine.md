@@ -54,7 +54,7 @@ transfer and creates a new execution attempt.
 
 - `LEASED` rows must have `leaseOwner` and `leaseExpiresAt`.
 - Heartbeat, success, and failure require the current `workerId`.
-- Heartbeat fails when the lease is expired.
+- Heartbeat, success, and failure fail when the lease is expired.
 - Expired leases are recovered during claim, not by a background sweeper.
 
 ## Terminal States

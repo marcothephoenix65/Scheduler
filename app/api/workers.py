@@ -61,12 +61,13 @@ Atomically claim jobs from one or more queues for a worker to process.
 
 Jobs are assigned to workers via a **lease** mechanism tracked by worker ID and expiration time:
 
-1. Worker calls `/worker/claim` with queue names and optional limit
+1. Worker calls `POST /api/worker/claim` with queue names and optional limit
 2. Scheduler atomically transitions eligible jobs to `LEASED` status, recording the `workerId` and expiration
 3. Each job gets a lease valid for `LEASE_DURATION_SECONDS`
-4. Worker MUST call `/worker/heartbeat` periodically to extend the lease or:
-   - Call `/worker/success` to mark job as completed
-   - Call `/worker/failure` to report an error
+4. Worker MUST either:
+   - Call `POST /api/worker/jobs/{job_id}/heartbeat` periodically to extend the lease
+   - Call `POST /api/worker/jobs/{job_id}/success` to mark job as completed
+   - Call `POST /api/worker/jobs/{job_id}/failure` to report an error
 5. If lease expires before completion, job may be reclaimed by another worker (recovery)
 
 Ownership is verified via **worker ID + lease expiration time**. Only the worker who claimed the job 

@@ -30,18 +30,18 @@ UI (`/docs`). JSON fields use camelCase aliases such as `queueName` and
   retry scheduling (`RETRY_WAIT`) or moves the job to the DLQ when the failure is
   permanent or attempts are exhausted.
 
-## Admin and Inspection
+## Inspection and Admin
 
 - `GET /api/jobs/{job_id}` - Detailed job information including execution
   history and error details.
 - `GET /api/jobs` - List jobs with optional `queueName` and `status` filters;
   supports `limit` and `offset`.
+- `GET /api/queues/{queue_name}/metrics` - Queue-level counts and oldest
+  available age.
 - `GET /api/dlq` - List dead-lettered jobs.
 - `POST /api/dlq/jobs/{job_id}/requeue` - Requeue a dead-lettered job. Resets
   `attemptCount` to 0, sets status to `AVAILABLE`, clears lease and error
   fields, and preserves `runAt` for scheduling.
-- `GET /api/queues/{queue_name}/metrics` - Queue-level counts and oldest
-  available age.
 
 ## Notes
 

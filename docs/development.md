@@ -1,13 +1,14 @@
 # Development
 
-This page describes how to set up a development environment, run the app locally, and run the test suite.
+This page describes how to set up a development environment, run the app
+locally, and run the test suite.
 
-Prerequisites
+## Prerequisites
 
-- Python 3.10+ (the project virtual environment uses the local Python interpreter)
-- Docker (for running PostgreSQL during development)
+- Python 3.10+
+- Docker with Docker Compose
 
-Local setup
+## Local Setup
 
 1. Create and activate a virtual environment:
 
@@ -23,37 +24,52 @@ python -m pip install -r requirements.txt
 python -m pip install -r requirements-dev.txt
 ```
 
-3. Create a local `.env` file:
+3. Create local configuration:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+The minimum required value is:
 
 ```env
 DATABASE_URL=postgresql+psycopg://app:app@localhost:5433/scheduler
 ```
 
-4. Start development database (recommended):
+4. Start PostgreSQL:
 
 ```powershell
 docker compose up -d db
 ```
 
-Create the test database
+## Database Setup
 
-The Docker Compose `db` service creates the `scheduler` database by default. The test suite, however, defaults to using `scheduler_test`. Create that database once before running tests. You can create it from the host (if you have `createdb`/`psql` available) or inside the running container:
+The Compose service creates the `scheduler` database and, on fresh volumes, the
+`scheduler_test` database from `db/initdb/01-create-test-db.sql`.
+
+If you already had a Docker volume before that init script existed, create the
+test database manually:
 
 ```powershell
-# From the host (connects to the mapped port 5433):
-createdb -h localhost -p 5433 -U app scheduler_test
-
-# Or run the command inside the running container:
 docker compose exec db psql -U app -c "CREATE DATABASE scheduler_test;"
 ```
 
-Apply database migrations
+Apply migrations to the application database:
 
 ```powershell
 python -m alembic upgrade head
 ```
 
-Run the app
+Apply the same migrations to the test database before running tests, and repeat
+this whenever new migrations are added:
+
+```powershell
+$env:DATABASE_URL = "postgresql+psycopg://app:app@localhost:5433/scheduler_test"
+python -m alembic upgrade head
+Remove-Item Env:\DATABASE_URL
+```
+
+## Running the App
 
 ```powershell
 python -m uvicorn app.main:app --reload
@@ -61,12 +77,12 @@ python -m uvicorn app.main:app --reload
 
 Open `http://127.0.0.1:8000/docs` for the OpenAPI UI.
 
-Testing
+## Testing
 
 Run the full test suite:
 
 ```powershell
-python -m pytest -q
+python -m pytest
 ```
 
 Run lint checks with Ruff:
@@ -75,13 +91,13 @@ Run lint checks with Ruff:
 ruff check .
 ```
 
-Notes
+The test suite defaults `DATABASE_URL` to
+`postgresql+psycopg://app:app@localhost:5433/scheduler_test` in
+`tests/conftest.py` when the variable is not already set.
 
-- The test suite defaults `DATABASE_URL` to `postgresql+psycopg://app:app@localhost:5433/scheduler_test` in `tests/conftest.py` when not explicitly set.
+## Notes
+
 - Environment-driven settings are defined in `app/core/config.py`.
-- If you change models, add an Alembic migration under `alembic/versions/`.
-
-Contributing
-
-- Follow the repository's style for tests and schemas.
-- Run tests and linters before creating pull requests.
+- If you change SQLAlchemy models, add an Alembic migration under
+  `alembic/versions/`.
+- Keep JSON examples in camelCase to match the public API aliases.

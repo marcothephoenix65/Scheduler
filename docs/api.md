@@ -270,21 +270,6 @@ Behavior:
 - Retry delay uses jittered exponential backoff.
 - Execution history records result status, error details, and retry time.
 
-## GET /api/queues/{queue_name}/metrics
-
-Return queue-level counts and the age of the oldest available job.
-
-Response fields include:
-
-- `totalJobs`
-- `availableJobs`
-- `pendingJobs`
-- `leasedJobs`
-- `succeededJobs`
-- `retryWaitJobs`
-- `deadLetteredJobs`
-- `oldestAvailableAgeSeconds`
-
 ## Inspection and Admin Endpoints
 
 ### GET /api/jobs/{job_id}

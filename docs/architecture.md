@@ -106,6 +106,8 @@ Included:
 - Docker Compose for local PostgreSQL.
 - Tests for API behavior, retry logic, state transitions, metrics, and
   property-based invariants.
+- Standard-library demo scripts for lifecycle, crash recovery, and concurrent
+  worker validation.
 
 Not included in V1:
 

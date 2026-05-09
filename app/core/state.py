@@ -57,7 +57,7 @@ def transition_job_state(
     - Updates lease fields, attempt count, and writes a basic execution history entry
       for `LEASED` transitions.
 
-    This function intentionally keeps behaviour minimal — callers (endpoints)
+    This function intentionally keeps behavior minimal; callers and endpoints
     implement richer semantics (retry schedule, heartbeat rules, etc.).
     """
     if not isinstance(job_id, uuid.UUID):
