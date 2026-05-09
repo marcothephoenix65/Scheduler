@@ -37,7 +37,7 @@ Implications:
 1. Producer calls `POST /api/jobs`.
 2. The service hashes the JSON `payload`.
 3. If an idempotency key is present, the service checks existing jobs in the
-   same queue.
+  same queue and compares the canonical payload hash.
 4. The job is inserted as `AVAILABLE` if due now, otherwise `PENDING`.
 5. Queue metrics are refreshed and the persisted job id is returned.
 
@@ -81,6 +81,8 @@ The raw delay is multiplied by a jitter factor from the configured min/max
 jitter range, then floored to at least one second.
 
 Dead-lettered jobs are isolated from active claiming until explicitly requeued.
+Requeue resets `attemptCount` to `0`, clears lease and error fields, and
+retains the original `runAt` value.
 
 ## Correctness Guarantees
 

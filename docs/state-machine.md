@@ -31,9 +31,9 @@ enqueue due now      enqueue future
                 LEASED
 ```
 
-Expired leases remain in `LEASED` until a later claim request reclaims them for
-a new worker. That reclaim is a `LEASED -> LEASED` ownership transfer and creates
-a new execution attempt.
+Expired leases remain represented as `LEASED` until a later claim request
+reclaims them for a new worker. That reclaim is a `LEASED -> LEASED` ownership
+transfer and creates a new execution attempt.
 
 ## Transition Rules
 

@@ -442,6 +442,8 @@ def requeue_dlq_job(job_id: str, db: Session = Depends(get_db)):
     job.attempt_count = 0
     job.completed_at = None
     job.dlq_reason = None
+    job.last_error_code = None
+    job.last_error_message = None
     job.lease_owner = None
     job.lease_expires_at = None
     db.add(job)

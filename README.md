@@ -34,19 +34,18 @@ python -m venv .venv
 
 ```powershell
 python -m pip install -r requirements.txt
+python -m pip install -r requirements-dev.txt
 ```
 
 3. Create local config.
 
-```powershell
-Copy-Item .env.example .env
-```
-
-The default local database URL is:
+Create a `.env` file with at least the database URL:
 
 ```env
 DATABASE_URL=postgresql+psycopg://app:app@localhost:5433/scheduler
 ```
+
+Optional retry and lease settings are documented in [docs/operations.md](docs/operations.md).
 
 4. Start PostgreSQL.
 
@@ -162,6 +161,12 @@ Run the full test suite:
 python -m pytest
 ```
 
+Run lint checks with Ruff:
+
+```powershell
+ruff check .
+```
+
 The tests cover enqueue/idempotency behavior, state transitions, worker leasing,
 heartbeat and acknowledgement guards, retry/DLQ behavior, metrics, and
 property-based invariants.
@@ -193,5 +198,6 @@ For the canonical local startup and API doc links, use [docs/README.md](docs/REA
 |- docker-compose.yml
 |- Dockerfile
 |- requirements.txt
+|- requirements-dev.txt
 `- README.md
 ```

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import threading
 import time
+import uuid
 from datetime import datetime, timedelta, timezone
 import string
 
@@ -32,8 +33,14 @@ from app.core.state import (
     determine_initial_status,
     transition_job_state,
 )
-from app.db import SessionLocal
+from app.db import SessionLocal, engine
 from app.models import Job, JobExecutionHistory, JobStatus
+
+
+def clear_jobs_table() -> None:
+    with engine.begin() as connection:
+        connection.execute(JobExecutionHistory.__table__.delete())
+        connection.execute(Job.__table__.delete())
 
 
 # ============================================================================
@@ -935,9 +942,12 @@ class TestPropertyBasedInvariants:
         self, initial_attempts, additional_attempts
     ):
         """Attempt count should never decrease."""
+        clear_jobs_table()
         db_session = SessionLocal()
         try:
+            job_id = uuid.uuid4()
             job = Job(
+                job_id=job_id,
                 queue_name="test",
                 job_type="test",
                 payload_json={},
@@ -950,16 +960,20 @@ class TestPropertyBasedInvariants:
             db_session.add(job)
             db_session.commit()
 
-            prev_attempt_count = job.attempt_count
+            prev_attempt_count = initial_attempts
 
             for _ in range(min(additional_attempts, 5)):
+                job = db_session.get(Job, job_id)
+                assert job is not None
                 job.status = JobStatus.AVAILABLE
+                job.lease_owner = None
+                job.lease_expires_at = None
                 db_session.add(job)
                 db_session.commit()
 
                 transition_job_state(
                     db_session,
-                    job.job_id,
+                    job_id,
                     JobStatus.LEASED,
                     expected_state=JobStatus.AVAILABLE,
                     lease_owner="worker",
@@ -967,15 +981,18 @@ class TestPropertyBasedInvariants:
                     + timedelta(minutes=5),
                 )
 
-                db_session.refresh(job)
-                assert job.attempt_count >= prev_attempt_count
-                prev_attempt_count = job.attempt_count
+                current_job = db_session.get(Job, job_id)
+                assert current_job is not None
+                assert current_job.attempt_count >= prev_attempt_count
+                prev_attempt_count = current_job.attempt_count
         finally:
             db_session.close()
+            clear_jobs_table()
 
     @given(st.just(datetime.now(timezone.utc)))
     def test_invariant_succeeded_job_has_no_lease(self, now):
         """SUCCEEDED jobs should never have a lease owner."""
+        clear_jobs_table()
         db_session = SessionLocal()
         try:
             job = Job(
@@ -1005,10 +1022,12 @@ class TestPropertyBasedInvariants:
             assert job.lease_expires_at is None
         finally:
             db_session.close()
+            clear_jobs_table()
 
     @given(st.just(datetime.now(timezone.utc)))
     def test_invariant_dead_lettered_job_has_no_lease(self, now):
         """DEAD_LETTERED jobs should never have a lease owner."""
+        clear_jobs_table()
         db_session = SessionLocal()
         try:
             job = Job(
@@ -1039,12 +1058,14 @@ class TestPropertyBasedInvariants:
             assert job.lease_expires_at is None
         finally:
             db_session.close()
+            clear_jobs_table()
 
     @given(st.integers(min_value=1, max_value=10))
     def test_invariant_leased_jobs_have_lease_owner_and_expiry(
         self, num_attempts
     ):
         """LEASED jobs must always have lease_owner and lease_expires_at."""
+        clear_jobs_table()
         db_session = SessionLocal()
         try:
             job = Job(
@@ -1076,6 +1097,7 @@ class TestPropertyBasedInvariants:
             assert job.lease_expires_at is not None
         finally:
             db_session.close()
+            clear_jobs_table()
 
     @given(
         st.dictionaries(
@@ -1092,6 +1114,7 @@ class TestPropertyBasedInvariants:
     )
     def test_invariant_execution_history_created_on_lease(self, payload):
         """Leasing a job should create an execution history record."""
+        clear_jobs_table()
         db_session = SessionLocal()
         try:
             job = Job(
@@ -1125,6 +1148,7 @@ class TestPropertyBasedInvariants:
             assert history_rows[0].worker_id == "worker-test"
         finally:
             db_session.close()
+            clear_jobs_table()
 
 # ============================================================================
 # PROPERTY-BASED TESTS: Standalone (outside class to avoid Hypothesis/pytest fixture conflicts)

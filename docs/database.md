@@ -36,6 +36,7 @@ Constraints:
 - `attempt_count >= 0`
 - `max_attempts >= 1`
 - `LEASED` jobs must have `lease_owner` and `lease_expires_at`
+- `attempt_count` increases when a job is claimed, not when it is enqueued
 
 ### job_execution_history
 
@@ -54,6 +55,8 @@ Important columns:
 - `result_status`: `SUCCEEDED`, `RETRY_WAIT`, or `DEAD_LETTERED`
 - `error_code`, `error_message`: failure metadata
 - `next_retry_at`: retry eligibility timestamp when applicable
+- `lease_expired_at`: lease expiration snapshot for the attempt
+- `heartbeat_count`: number of heartbeat extensions during the attempt
 
 Rows cascade when the parent job is deleted.
 
@@ -68,6 +71,8 @@ Rows cascade when the parent job is deleted.
 
 These indexes support due-job polling, queue-specific priority claim order,
 lease recovery scans, and safe idempotency checks.
+The idempotency index is queue-scoped; `run_at` and `job_type` are not part of
+the uniqueness key.
 
 ## Migrations
 

@@ -26,9 +26,12 @@ Current outcomes:
   `409 Conflict`.
 - No matching idempotency key: create a new job.
 
-Because the current hash is based on `payload`, producers should choose
+Because the current hash is based only on `payload`, producers should choose
 idempotency keys that identify one logical job submission. Do not reuse a key
-for a different job type or scheduling intent.
+for a different job type, payload shape, or scheduling intent.
+
+The duplicate response returns the original job identity, status, and `runAt`
+value. A conflicting submission returns `errorCode=IDEMPOTENCY_CONFLICT`.
 
 ## Example
 

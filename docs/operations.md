@@ -17,13 +17,7 @@ Then open:
 
 ## Environment
 
-Create `.env` from the example:
-
-```powershell
-Copy-Item .env.example .env
-```
-
-Required:
+Create a `.env` file with the required database URL:
 
 ```env
 DATABASE_URL=postgresql+psycopg://app:app@localhost:5433/scheduler
@@ -84,6 +78,12 @@ Run all tests:
 python -m pytest
 ```
 
+Run lint checks:
+
+```powershell
+ruff check .
+```
+
 Run a focused file:
 
 ```powershell
@@ -141,12 +141,6 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/worker/jobs/$clai
 ```
 
 Inspect it:
-
-```powershell
-Invoke-RestMethod -Method Get -Uri "http://127.0.0.1:8000/api/jobs/$claimedJobId"
-```
-
-Inspect:
 
 ```powershell
 Invoke-RestMethod -Method Get -Uri "http://127.0.0.1:8000/api/jobs/$claimedJobId"

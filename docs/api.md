@@ -106,6 +106,8 @@ Behavior:
 - Same queue + same `idempotencyKey` + same payload hash returns the original
   job with `deduplicated=true`.
 - Same queue + same `idempotencyKey` + different payload hash returns `409`.
+- The duplicate check is queue-scoped; reuse a key only for one logical job
+  submission.
 
 ## Worker Endpoints
 
@@ -157,7 +159,8 @@ Behavior:
 - Reclaims `LEASED` jobs whose `leaseExpiresAt` is in the past.
 - Uses database row locking with `FOR UPDATE SKIP LOCKED`.
 - Orders work by `priority DESC`, then `createdAt`.
-- Ownership verified by `workerId` + `leaseExpiresAt` in heartbeat/ack calls.
+- Ownership is verified by `workerId`, and heartbeat/ack calls also require
+  the lease to still be active.
 - Transitions each claimed job to `LEASED`.
 - Increments `attemptCount` and creates an execution history row.
 - Current heartbeat, success, and failure calls validate `workerId` ownership.
@@ -219,7 +222,8 @@ Response:
 ```
 
 The job must be `LEASED`, the lease must belong to `workerId`, and the state
-transition must still be legal.
+transition must still be legal. If the lease has expired, the request returns
+`409`.
 
 ### POST /api/worker/jobs/{job_id}/failure
 
@@ -265,6 +269,21 @@ Behavior:
 - Exhausted attempts move to `DEAD_LETTERED` even for transient failures.
 - Retry delay uses jittered exponential backoff.
 - Execution history records result status, error details, and retry time.
+
+## GET /api/queues/{queue_name}/metrics
+
+Return queue-level counts and the age of the oldest available job.
+
+Response fields include:
+
+- `totalJobs`
+- `availableJobs`
+- `pendingJobs`
+- `leasedJobs`
+- `succeededJobs`
+- `retryWaitJobs`
+- `deadLetteredJobs`
+- `oldestAvailableAgeSeconds`
 
 ## Inspection and Admin Endpoints
 

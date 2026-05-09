@@ -281,3 +281,39 @@ def test_integrity_error_with_idempotency_conflict(monkeypatch, db_session):
     assert resp.status_code == 409
     body = resp.json()
     assert body.get("errorCode") == "IDEMPOTENCY_CONFLICT"
+
+
+def test_idempotency_same_key_across_different_queues_allowed(db_session):
+    """Using the same idempotency key on different queues should be allowed
+    because uniqueness is scoped to `(queue_name, idempotency_key)`.
+    """
+    key = "cross-queue-1"
+    payload = {"orderId": 77, "amount": 250}
+
+    data_payments = {
+        "queueName": "payments",
+        "jobType": "charge",
+        "payload": payload,
+        "maxAttempts": 2,
+        "idempotencyKey": key,
+    }
+
+    data_emails = {
+        "queueName": "emails",
+        "jobType": "notify",
+        "payload": payload,
+        "maxAttempts": 2,
+        "idempotencyKey": key,
+    }
+
+    r1 = client.post("/api/jobs", json=data_payments)
+    assert r1.status_code == 200
+    b1 = r1.json()
+
+    r2 = client.post("/api/jobs", json=data_emails)
+    assert r2.status_code == 200
+    b2 = r2.json()
+
+    # Should be two separate jobs (different queues), not deduplicated
+    assert b1["jobId"] != b2["jobId"]
+    assert b2["deduplicated"] is False

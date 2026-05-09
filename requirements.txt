@@ -7,9 +7,3 @@ pydantic
 pydantic-settings
 python-dotenv
 prometheus-client
-pytest
-pytest-cov
-coverage
-hypothesis
-httpx
-ruff

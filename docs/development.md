@@ -20,12 +20,13 @@ python -m venv .venv
 
 ```powershell
 python -m pip install -r requirements.txt
+python -m pip install -r requirements-dev.txt
 ```
 
-3. Copy and configure environment variables:
+3. Create a local `.env` file:
 
-```powershell
-Copy-Item .env.example .env
+```env
+DATABASE_URL=postgresql+psycopg://app:app@localhost:5433/scheduler
 ```
 
 4. Start development database (recommended):
@@ -68,13 +69,17 @@ Run the full test suite:
 python -m pytest -q
 ```
 
+Run lint checks with Ruff:
+
+```powershell
+ruff check .
+```
+
 Notes
 
 - The test suite defaults `DATABASE_URL` to `postgresql+psycopg://app:app@localhost:5433/scheduler_test` in `tests/conftest.py` when not explicitly set.
 - Environment-driven settings are defined in `app/core/config.py`.
 - If you change models, add an Alembic migration under `alembic/versions/`.
-
-- Note: Docker Compose creates only the `scheduler` database by default. Create `scheduler_test` (see instructions above) before running `pytest` unless you set `DATABASE_URL` to point at a different test database.
 
 Contributing
 

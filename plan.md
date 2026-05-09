@@ -260,11 +260,11 @@ expect 409 not lease owner
 worker-2 succeeds
 ```
 
-This proves your stale-worker story.
+This proves the stale-worker story.
 
 ### Late ack before reclaim
 
-This is the subtle one you just fixed:
+This is the subtle one:
 
 ```text
 worker-1 claims job
