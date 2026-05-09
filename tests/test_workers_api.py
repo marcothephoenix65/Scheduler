@@ -158,11 +158,11 @@ def test_worker_claim_reclaims_expired_lease(db_session):
         JobStatus.LEASED,
         expected_state=JobStatus.AVAILABLE,
         lease_owner="worker-old",
-        lease_expires_at=datetime.now(timezone.utc) + timedelta(seconds=1),
+        lease_expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
     )
 
     db_session.refresh(job)
-    job.lease_expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+    job.lease_expires_at = datetime.now(timezone.utc) - timedelta(seconds=10)
     db_session.add(job)
     db_session.commit()
 
@@ -195,7 +195,7 @@ def test_worker_claims_due_retry_wait_jobs(db_session):
         job_type="retry_due",
         payload_json={"id": "retry-1"},
         status=JobStatus.RETRY_WAIT,
-        run_at=datetime.now(timezone.utc) - timedelta(seconds=1),
+        run_at=datetime.now(timezone.utc) - timedelta(seconds=10),
     )
 
     response = client.post(
@@ -221,7 +221,7 @@ def test_worker_claims_due_pending_jobs(db_session):
         job_type="pending_due",
         payload_json={"id": "pending-1"},
         status=JobStatus.PENDING,
-        run_at=datetime.now(timezone.utc) - timedelta(seconds=1),
+        run_at=datetime.now(timezone.utc) - timedelta(seconds=10),
     )
 
     response = client.post(
@@ -357,7 +357,7 @@ def test_worker_heartbeat_rejects_expired_lease(db_session):
         JobStatus.LEASED,
         expected_state=JobStatus.AVAILABLE,
         lease_owner="worker-expired",
-        lease_expires_at=datetime.now(timezone.utc) - timedelta(seconds=1),
+        lease_expires_at=datetime.now(timezone.utc) - timedelta(seconds=10),
     )
 
     response = client.post(

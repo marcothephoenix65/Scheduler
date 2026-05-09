@@ -20,6 +20,16 @@ from app.models import Job, JobStatus
 
 
 client = TestClient(app)
+CONCURRENT_WORKER_COUNT = 10
+THREAD_START_TIMEOUT_SECONDS = 15
+THREAD_JOIN_TIMEOUT_SECONDS = 60
+
+
+def _join_threads(threads: list[threading.Thread]) -> None:
+    for thread in threads:
+        thread.join(timeout=THREAD_JOIN_TIMEOUT_SECONDS)
+
+    assert [thread.name for thread in threads if thread.is_alive()] == []
 
 
 def _enqueue(
@@ -66,14 +76,14 @@ def _job_row(db_session, job_id: str) -> Job:
 
 def _force_due_now(db_session, job_id: str) -> None:
     job = _job_row(db_session, job_id)
-    job.run_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+    job.run_at = datetime.now(timezone.utc) - timedelta(seconds=10)
     db_session.add(job)
     db_session.commit()
 
 
 def _expire_lease_now(db_session, job_id: str) -> None:
     job = _job_row(db_session, job_id)
-    job.lease_expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+    job.lease_expires_at = datetime.now(timezone.utc) - timedelta(seconds=10)
     db_session.add(job)
     db_session.commit()
 
@@ -82,7 +92,7 @@ def _force_due_now_fresh(job_id: str) -> None:
     session = SessionLocal()
     try:
         job = session.query(Job).filter_by(job_id=uuid.UUID(job_id)).one()
-        job.run_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        job.run_at = datetime.now(timezone.utc) - timedelta(seconds=10)
         session.add(job)
         session.commit()
     finally:
@@ -443,7 +453,7 @@ def test_concurrent_same_job_race_only_one_worker_claims_it(db_session):
     )
     job_id = enqueue_body["jobId"]
 
-    start_barrier = threading.Barrier(10)
+    start_barrier = threading.Barrier(CONCURRENT_WORKER_COUNT)
     results: list[tuple[str, dict]] = []
     errors: list[str] = []
     lock = threading.Lock()
@@ -452,24 +462,30 @@ def test_concurrent_same_job_race_only_one_worker_claims_it(db_session):
         worker_id = f"race-worker-{worker_index}"
         try:
             with TestClient(app) as thread_client:
-                start_barrier.wait()
+                start_barrier.wait(timeout=THREAD_START_TIMEOUT_SECONDS)
                 response = thread_client.post(
                     "/api/worker/claim",
                     json={"workerId": worker_id, "queueNames": [
                         "life-race"], "limit": 1},
                 )
+                assert response.status_code == 200
                 with lock:
                     results.append((worker_id, response.json()))
         except Exception as exc:
             with lock:
                 errors.append(str(exc))
 
-    threads = [threading.Thread(target=worker_attempt, args=(index,))
-               for index in range(10)]
+    threads = [
+        threading.Thread(
+            target=worker_attempt,
+            args=(index,),
+            name=f"race-worker-{index}",
+        )
+        for index in range(CONCURRENT_WORKER_COUNT)
+    ]
     for thread in threads:
         thread.start()
-    for thread in threads:
-        thread.join()
+    _join_threads(threads)
 
     assert errors == []
 
@@ -499,7 +515,7 @@ def test_concurrent_many_jobs_many_workers_all_complete_once(db_session):
     ]
     job_id_set = set(job_ids)
 
-    start_barrier = threading.Barrier(10)
+    start_barrier = threading.Barrier(CONCURRENT_WORKER_COUNT)
     completed_job_ids: list[str] = []
     errors: list[str] = []
     lock = threading.Lock()
@@ -508,13 +524,14 @@ def test_concurrent_many_jobs_many_workers_all_complete_once(db_session):
         worker_id = f"bulk-worker-{worker_index}"
         try:
             with TestClient(app) as thread_client:
-                start_barrier.wait()
+                start_barrier.wait(timeout=THREAD_START_TIMEOUT_SECONDS)
                 while True:
                     claim_response = thread_client.post(
                         "/api/worker/claim",
                         json={"workerId": worker_id, "queueNames": [
                             queue_name], "limit": 1},
                     )
+                    assert claim_response.status_code == 200
                     claim_body = claim_response.json()
                     if claim_body["totalClaimed"] == 0:
                         break
@@ -532,12 +549,17 @@ def test_concurrent_many_jobs_many_workers_all_complete_once(db_session):
             with lock:
                 errors.append(str(exc))
 
-    threads = [threading.Thread(target=worker_loop, args=(index,))
-               for index in range(10)]
+    threads = [
+        threading.Thread(
+            target=worker_loop,
+            args=(index,),
+            name=f"bulk-worker-{index}",
+        )
+        for index in range(CONCURRENT_WORKER_COUNT)
+    ]
     for thread in threads:
         thread.start()
-    for thread in threads:
-        thread.join()
+    _join_threads(threads)
 
     assert errors == []
     assert len(completed_job_ids) == 100
@@ -569,7 +591,7 @@ def test_concurrent_mixed_retries_eventually_reaches_terminal_state(db_session):
     random.Random(42).shuffle(planned_outcomes)
     outcome_index = 0
 
-    start_barrier = threading.Barrier(10)
+    start_barrier = threading.Barrier(CONCURRENT_WORKER_COUNT)
     terminal_outcomes: dict[str, str] = {}
     errors: list[str] = []
     lock = threading.Lock()
@@ -594,13 +616,14 @@ def test_concurrent_mixed_retries_eventually_reaches_terminal_state(db_session):
         worker_id = f"mixed-worker-{worker_index}"
         try:
             with TestClient(app) as thread_client:
-                start_barrier.wait()
+                start_barrier.wait(timeout=THREAD_START_TIMEOUT_SECONDS)
                 while True:
                     claim_response = thread_client.post(
                         "/api/worker/claim",
                         json={"workerId": worker_id, "queueNames": [
                             queue_name], "limit": 1},
                     )
+                    assert claim_response.status_code == 200
                     claim_body = claim_response.json()
                     if claim_body["totalClaimed"] == 0:
                         break
@@ -640,12 +663,17 @@ def test_concurrent_mixed_retries_eventually_reaches_terminal_state(db_session):
             with lock:
                 errors.append(str(exc))
 
-    threads = [threading.Thread(target=worker_loop, args=(index,))
-               for index in range(10)]
+    threads = [
+        threading.Thread(
+            target=worker_loop,
+            args=(index,),
+            name=f"mixed-worker-{index}",
+        )
+        for index in range(CONCURRENT_WORKER_COUNT)
+    ]
     for thread in threads:
         thread.start()
-    for thread in threads:
-        thread.join()
+    _join_threads(threads)
 
     assert errors == []
     assert set(terminal_outcomes) == job_id_set

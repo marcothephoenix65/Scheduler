@@ -14,6 +14,9 @@ from app.core.state import (
 from app.models import Job, JobExecutionHistory, JobStatus
 
 
+FIXED_NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+
 def make_job(**overrides) -> Job:
     base_kwargs = dict(
         job_id=uuid.uuid4(),
@@ -258,33 +261,31 @@ class TestDetermineInitialStatus:
 
     def test_run_at_in_past_returns_available(self):
         """Job scheduled in the past should start AVAILABLE."""
-        past = datetime.now(timezone.utc) - timedelta(hours=1)
-        status = determine_initial_status(past)
+        past = FIXED_NOW - timedelta(hours=1)
+        status = determine_initial_status(past, now=FIXED_NOW)
         assert status == JobStatus.AVAILABLE
 
     def test_run_at_now_returns_available(self):
         """Job scheduled for now should start AVAILABLE."""
-        now = datetime.now(timezone.utc)
-        status = determine_initial_status(now)
+        status = determine_initial_status(FIXED_NOW, now=FIXED_NOW)
         assert status == JobStatus.AVAILABLE
 
     def test_run_at_in_future_returns_pending(self):
         """Job scheduled in the future should start PENDING."""
-        future = datetime.now(timezone.utc) + timedelta(hours=1)
-        status = determine_initial_status(future)
+        future = FIXED_NOW + timedelta(hours=1)
+        status = determine_initial_status(future, now=FIXED_NOW)
         assert status == JobStatus.PENDING
 
     def test_run_at_just_past_now_returns_available(self):
         """Job with run_at just past now should still be AVAILABLE."""
-        just_past = datetime.now(timezone.utc) - timedelta(milliseconds=1)
-        status = determine_initial_status(just_past)
+        just_past = FIXED_NOW - timedelta(milliseconds=1)
+        status = determine_initial_status(just_past, now=FIXED_NOW)
         assert status == JobStatus.AVAILABLE
 
     def test_run_at_just_future_now_returns_pending(self):
         """Job with run_at just in future should be PENDING."""
-        now = datetime(2026, 1, 1, tzinfo=timezone.utc)
-        just_future = now + timedelta(milliseconds=1)
-        status = determine_initial_status(just_future, now=now)
+        just_future = FIXED_NOW + timedelta(milliseconds=1)
+        status = determine_initial_status(just_future, now=FIXED_NOW)
         assert status == JobStatus.PENDING
 
 

@@ -9,6 +9,8 @@ from app.main import app
 
 
 client = TestClient(app)
+THREAD_START_TIMEOUT_SECONDS = 15
+THREAD_JOIN_TIMEOUT_SECONDS = 10
 
 
 def make_payload(i=1):
@@ -101,20 +103,36 @@ def test_concurrent_same_key_inserts_result_in_single_job(db_session):
     }
 
     results = []
+    errors = []
+    lock = threading.Lock()
+    start_barrier = threading.Barrier(2)
 
     def do_post():
-        r = client.post("/api/jobs", json=data)
-        results.append(r)
+        try:
+            start_barrier.wait(timeout=THREAD_START_TIMEOUT_SECONDS)
+            with TestClient(app) as thread_client:
+                response = thread_client.post("/api/jobs", json=data)
+            with lock:
+                results.append(response)
+        except Exception as exc:
+            with lock:
+                errors.append(str(exc))
 
-    threads = [threading.Thread(target=do_post) for _ in range(2)]
+    threads = [
+        threading.Thread(target=do_post, name=f"enqueue-worker-{index}")
+        for index in range(2)
+    ]
     for t in threads:
         t.start()
     for t in threads:
-        t.join()
+        t.join(timeout=THREAD_JOIN_TIMEOUT_SECONDS)
 
-    # Collect successful responses
+    assert [thread.name for thread in threads if thread.is_alive()] == []
+    assert errors == []
+    assert len(results) == 2
+
     successes = [r for r in results if r.status_code == 200]
-    assert len(successes) >= 1
+    assert len(successes) == 2
     job_ids = {s.json()["jobId"] for s in successes}
     assert len(job_ids) == 1
 

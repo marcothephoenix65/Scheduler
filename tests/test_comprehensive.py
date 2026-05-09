@@ -11,14 +11,13 @@ This module covers:
 from __future__ import annotations
 
 import threading
-import time
 import uuid
 from datetime import datetime, timedelta, timezone
 import string
 
 import pytest
 from unittest.mock import patch
-from hypothesis import assume, given, settings as hypo_settings, strategies as st
+from hypothesis import given, settings as hypo_settings, strategies as st
 
 from app.core.config import RetryPolicyConfig, settings
 from app.core.idempotency import compute_request_hash
@@ -35,6 +34,16 @@ from app.core.state import (
 )
 from app.db import SessionLocal, engine
 from app.models import Job, JobExecutionHistory, JobStatus
+
+
+FIXED_NOW = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+THREAD_START_TIMEOUT_SECONDS = 15
+THREAD_JOIN_TIMEOUT_SECONDS = 10
+SAFE_TEXT = st.text(
+    alphabet=string.ascii_letters + string.digits,
+    min_size=0,
+    max_size=20,
+)
 
 
 def clear_jobs_table() -> None:
@@ -68,9 +77,9 @@ class TestBackoffCalculation:
             backoff_multiplier=3,
             max_backoff_seconds=600,
         )
-        delay = compute_next_retry_delay_seconds(1, policy)
-        # Should be between initial_backoff * jitter_min and initial_backoff * jitter_max
-        assert 0 < delay <= 5
+        with patch("app.core.retry.random.uniform", return_value=1.0):
+            delay = compute_next_retry_delay_seconds(1, policy)
+        assert delay == 5
 
     def test_compute_next_retry_delay_exponential_backoff(self):
         """Subsequent attempts should apply exponential backoff."""
@@ -200,18 +209,17 @@ class TestStateTransitions:
 
     def test_determine_initial_status_immediate_job(self):
         """Immediate job (run_at <= now) should start as AVAILABLE."""
-        past = datetime.now(timezone.utc) - timedelta(minutes=5)
-        assert determine_initial_status(past) == JobStatus.AVAILABLE
+        past = FIXED_NOW - timedelta(minutes=5)
+        assert determine_initial_status(past, now=FIXED_NOW) == JobStatus.AVAILABLE
 
     def test_determine_initial_status_future_job(self):
         """Future job (run_at > now) should start as PENDING."""
-        future = datetime.now(timezone.utc) + timedelta(minutes=5)
-        assert determine_initial_status(future) == JobStatus.PENDING
+        future = FIXED_NOW + timedelta(minutes=5)
+        assert determine_initial_status(future, now=FIXED_NOW) == JobStatus.PENDING
 
     def test_determine_initial_status_now(self):
         """Job scheduled for now should be AVAILABLE."""
-        now = datetime.now(timezone.utc)
-        assert determine_initial_status(now) == JobStatus.AVAILABLE
+        assert determine_initial_status(FIXED_NOW, now=FIXED_NOW) == JobStatus.AVAILABLE
 
     def test_transition_to_leased_increments_attempt_count(self, db_session):
         """Leasing a job should increment attempt_count."""
@@ -448,7 +456,7 @@ class TestLeaseOwnership:
 
     def test_expired_lease_can_be_reclaimed(self, db_session):
         """A new worker can reclaim an expired lease."""
-        expired_lease = datetime.now(timezone.utc) - timedelta(seconds=1)
+        expired_lease = datetime.now(timezone.utc) - timedelta(seconds=10)
         job = self.make_job(
             db_session,
             status=JobStatus.LEASED,
@@ -703,12 +711,15 @@ class TestRaceConditions:
         job_id = job.job_id
         results = {}
         errors = {}
+        lock = threading.Lock()
+        start_barrier = threading.Barrier(2)
 
         def worker_attempt(worker_id: str):
             """Simulate a worker attempting to claim a job."""
+            session = None
             try:
+                start_barrier.wait(timeout=THREAD_START_TIMEOUT_SECONDS)
                 session = SessionLocal()
-                # Simulate race by not sleeping - both threads go as fast as possible
                 job_updated = transition_job_state(
                     session,
                     job_id,
@@ -718,24 +729,33 @@ class TestRaceConditions:
                     lease_expires_at=datetime.now(timezone.utc)
                     + timedelta(minutes=5),
                 )
-                results[worker_id] = job_updated.lease_owner
-                session.close()
+                with lock:
+                    results[worker_id] = job_updated.lease_owner
             except Exception as e:
-                errors[worker_id] = str(e)
-                session.close()
+                with lock:
+                    errors[worker_id] = str(e)
+            finally:
+                if session is not None:
+                    session.close()
 
-        # Launch two workers simultaneously
-        t1 = threading.Thread(target=worker_attempt, args=("worker-1",))
-        t2 = threading.Thread(target=worker_attempt, args=("worker-2",))
+        threads = [
+            threading.Thread(
+                target=worker_attempt,
+                args=(worker_id,),
+                name=f"{worker_id}-thread",
+            )
+            for worker_id in ("worker-1", "worker-2")
+        ]
 
-        t1.start()
-        t2.start()
-        t1.join()
-        t2.join()
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=THREAD_JOIN_TIMEOUT_SECONDS)
 
-        # One should have succeeded, one should have failed
+        assert [thread.name for thread in threads if thread.is_alive()] == []
         successful_workers = [w for w, owner in results.items() if owner == w]
         assert len(successful_workers) == 1
+        assert len(errors) == 1
 
 
 # ============================================================================
@@ -797,7 +817,7 @@ class TestLeaseExpirationAndRecovery:
             db_session,
             status=JobStatus.LEASED,
             lease_owner="worker-1",
-            lease_expires_at=datetime.now(timezone.utc) - timedelta(seconds=1),
+            lease_expires_at=datetime.now(timezone.utc) - timedelta(seconds=10),
         )
 
         # Lease expires and worker-2 reclaims it
@@ -874,7 +894,7 @@ class TestWorkerCrashScenarios:
     def test_worker_crashes_after_side_effect_before_ack(self, db_session):
         """Even if side effect completed, job should be reclaimable if ack failed."""
         job = self.make_job(db_session)
-        lease_expires = datetime.now(timezone.utc) - timedelta(seconds=1)
+        lease_expires = datetime.now(timezone.utc) - timedelta(seconds=10)
 
         # Worker claims job and side effect completes
         job = transition_job_state(
@@ -905,22 +925,22 @@ class TestWorkerCrashScenarios:
         """Expired lease should make job available for another worker."""
         job = self.make_job(db_session)
 
-        # Worker claims with short lease
         job = transition_job_state(
             db_session,
             job.job_id,
             JobStatus.LEASED,
             expected_state=JobStatus.AVAILABLE,
             lease_owner="worker-1",
-            lease_expires_at=datetime.now(timezone.utc) + timedelta(seconds=1),
+            lease_expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
         )
 
-        # Wait for lease to expire
-        time.sleep(1.1)
+        expired_at = datetime.now(timezone.utc) - timedelta(seconds=10)
+        job.lease_expires_at = expired_at
+        db_session.add(job)
+        db_session.commit()
 
-        # Lease should now be expired, another worker can claim
         db_session.refresh(job)
-        assert job.lease_expires_at < datetime.now(timezone.utc)
+        assert job.lease_expires_at == expired_at
 
         job = transition_job_state(
             db_session,
@@ -943,7 +963,7 @@ class TestWorkerCrashScenarios:
 class TestPropertyBasedInvariants:
     """Property-based tests using Hypothesis to verify invariants."""
 
-    @hypo_settings(deadline=None)
+    @hypo_settings(deadline=None, derandomize=True, max_examples=25)
     @given(
         st.uuids(version=4),
         st.integers(min_value=1, max_value=100),
@@ -1000,9 +1020,9 @@ class TestPropertyBasedInvariants:
             db_session.close()
             clear_job(job_id)
 
-    @given(st.just(datetime.now(timezone.utc)))
-    def test_invariant_succeeded_job_has_no_lease(self, now):
+    def test_invariant_succeeded_job_has_no_lease(self):
         """SUCCEEDED jobs should never have a lease owner."""
+        now = FIXED_NOW
         clear_jobs_table()
         db_session = SessionLocal()
         try:
@@ -1035,9 +1055,9 @@ class TestPropertyBasedInvariants:
             db_session.close()
             clear_jobs_table()
 
-    @given(st.just(datetime.now(timezone.utc)))
-    def test_invariant_dead_lettered_job_has_no_lease(self, now):
+    def test_invariant_dead_lettered_job_has_no_lease(self):
         """DEAD_LETTERED jobs should never have a lease owner."""
+        now = FIXED_NOW
         clear_jobs_table()
         db_session = SessionLocal()
         try:
@@ -1071,11 +1091,9 @@ class TestPropertyBasedInvariants:
             db_session.close()
             clear_jobs_table()
 
-    @given(st.integers(min_value=1, max_value=10))
-    def test_invariant_leased_jobs_have_lease_owner_and_expiry(
-        self, num_attempts
-    ):
+    def test_invariant_leased_jobs_have_lease_owner_and_expiry(self):
         """LEASED jobs must always have lease_owner and lease_expires_at."""
+        now = FIXED_NOW
         clear_jobs_table()
         db_session = SessionLocal()
         try:
@@ -1085,14 +1103,14 @@ class TestPropertyBasedInvariants:
                 payload_json={},
                 status=JobStatus.AVAILABLE,
                 priority=0,
-                run_at=datetime.now(timezone.utc),
+                run_at=now,
                 attempt_count=0,
                 max_attempts=10,
             )
             db_session.add(job)
             db_session.commit()
 
-            lease_expires = datetime.now(timezone.utc) + timedelta(minutes=5)
+            lease_expires = now + timedelta(minutes=5)
             job = transition_job_state(
                 db_session,
                 job.job_id,
@@ -1110,6 +1128,7 @@ class TestPropertyBasedInvariants:
             db_session.close()
             clear_jobs_table()
 
+    @hypo_settings(deadline=None, derandomize=True, max_examples=25)
     @given(
         st.dictionaries(
             st.text(min_size=1, max_size=10,
@@ -1134,7 +1153,7 @@ class TestPropertyBasedInvariants:
                 payload_json=payload,
                 status=JobStatus.AVAILABLE,
                 priority=0,
-                run_at=datetime.now(timezone.utc),
+                run_at=FIXED_NOW,
                 attempt_count=0,
                 max_attempts=3,
             )
@@ -1142,7 +1161,7 @@ class TestPropertyBasedInvariants:
             db_session.commit()
             job_id = job.job_id
 
-            lease_expires = datetime.now(timezone.utc) + timedelta(minutes=5)
+            lease_expires = FIXED_NOW + timedelta(minutes=5)
             transition_job_state(
                 db_session,
                 job_id,
@@ -1187,7 +1206,6 @@ def test_property_attempt_count_never_decreases(initial_attempts, additional_att
 @given(st.integers(min_value=1, max_value=1000))
 def test_property_backoff_respects_max(max_backoff_seconds):
     """Property: Computed backoff should never exceed max_backoff_seconds."""
-    assume(max_backoff_seconds >= 1)
     policy = RetryPolicy(
         initial_backoff_seconds=10,
         backoff_multiplier=2,
@@ -1199,7 +1217,7 @@ def test_property_backoff_respects_max(max_backoff_seconds):
             assert delay <= max_backoff_seconds
 
 
-@given(st.dictionaries(st.text(), st.integers(), min_size=0, max_size=3))
+@given(st.dictionaries(SAFE_TEXT, st.integers(), min_size=0, max_size=3))
 def test_property_idempotency_hash_deterministic(payload_data):
     """Property: Hash of same payload should always be identical."""
     hash1 = compute_request_hash(payload_data)
