@@ -130,7 +130,7 @@ def mark_success(base_url: str, *, job_id: str, worker_id: str) -> dict[str, Any
         base_url,
         "POST",
         f"/api/worker/jobs/{job_id}/success",
-        {"workerId": worker_id, "resultMetadata": {"demo": True}},
+        {"workerId": worker_id},
     )
     return body
 

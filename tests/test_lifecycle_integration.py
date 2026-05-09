@@ -117,7 +117,7 @@ def test_lifecycle_happy_path_enqueue_claim_success_inspect(db_session):
 
     success_resp = client.post(
         f"/api/worker/jobs/{job_id}/success",
-        json={"workerId": "worker-happy", "resultMetadata": {"ok": True}},
+        json={"workerId": "worker-happy"},
     )
     assert success_resp.status_code == 200
     assert success_resp.json()["status"] == "SUCCEEDED"
@@ -372,7 +372,7 @@ def test_crash_recovery_worker_reclaims_after_expiry_then_succeeds(db_session):
 
     success_resp = client.post(
         f"/api/worker/jobs/{job_id}/success",
-        json={"workerId": "worker-2", "resultMetadata": {"ok": True}},
+        json={"workerId": "worker-2"},
     )
     assert success_resp.status_code == 200
     assert success_resp.json()["status"] == "SUCCEEDED"

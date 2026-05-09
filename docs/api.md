@@ -163,8 +163,8 @@ Behavior:
   the lease to still be active.
 - Transitions each claimed job to `LEASED`.
 - Increments `attemptCount` and creates an execution history row.
-- Current heartbeat, success, and failure calls validate `workerId` ownership.
-  Heartbeat also validates that the lease has not expired.
+- Current heartbeat, success, and failure calls validate `workerId` ownership
+  and reject expired leases.
 
 ### POST /api/worker/jobs/{job_id}/heartbeat
 
@@ -203,11 +203,7 @@ Request:
 
 ```json
 {
-  "workerId": "worker-1",
-  "resultMetadata": {
-    "provider": "smtp",
-    "messageId": "abc-123"
-  }
+  "workerId": "worker-1"
 }
 ```
 
@@ -224,6 +220,9 @@ Response:
 The job must be `LEASED`, the lease must belong to `workerId`, and the state
 transition must still be legal. If the lease has expired, the request returns
 `409`.
+
+V1 records the success status and completion timestamp, but does not persist
+worker result payloads.
 
 ### POST /api/worker/jobs/{job_id}/failure
 

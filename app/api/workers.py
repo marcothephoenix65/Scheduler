@@ -344,7 +344,9 @@ Transitions the job to `SUCCEEDED` status and records:
 
 - Completion timestamp
 - Execution history with status `SUCCEEDED`
-- Optional result metadata (e.g., output of computation)
+
+V1 does not persist worker result payloads; store result artifacts in an external
+system and include references in the original job payload when needed.
 
 ## Acknowledgment
 

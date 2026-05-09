@@ -417,7 +417,7 @@ def test_worker_success_marks_job_succeeded_and_updates_history(db_session):
 
     response = client.post(
         f"/api/worker/jobs/{job.job_id}/success",
-        json={"workerId": "worker-success", "resultMetadata": {"ok": True}},
+        json={"workerId": "worker-success"},
     )
 
     assert response.status_code == 200
@@ -651,7 +651,7 @@ def test_worker_success_rejects_expired_lease(db_session):
 
     response = client.post(
         f"/api/worker/jobs/{job.job_id}/success",
-        json={"workerId": "worker-success", "resultMetadata": {"ok": True}},
+        json={"workerId": "worker-success"},
     )
 
     assert response.status_code == 409

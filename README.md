@@ -116,7 +116,6 @@ $claimedJob = $claim.claimedJobs[0]
 
 $successBody = @{
     workerId = "smoke-worker"
-    resultMetadata = @{ ok = $true }
 } | ConvertTo-Json -Depth 5
 
 Invoke-RestMethod -Method Post -Uri "$base/api/worker/jobs/$($claimedJob.jobId)/success" -Body $successBody -ContentType "application/json"

@@ -1,7 +1,7 @@
 """Request/response schemas for job scheduler API."""
 
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -78,7 +78,11 @@ class EnqueueJobResponse(BaseModel):
 
     job_id: str = Field(..., alias="jobId", description="Unique job identifier (UUID).")
     status: str = Field(
-        ..., description="Current job status (PENDING, AVAILABLE, or LEASED)."
+        ...,
+        description=(
+            "Current persisted job status. Newly enqueued jobs start as PENDING "
+            "or AVAILABLE; deduplicated responses return the existing job's current status."
+        ),
     )
     run_at: datetime = Field(
         ..., alias="runAt", description="When the job will run (ISO 8601 UTC)."
@@ -313,21 +317,12 @@ class SuccessRequest(BaseModel):
         alias="workerId",
         description="Worker ID that processed this job.",
     )
-    result_metadata: dict[str, Any] | None = Field(
-        None,
-        alias="resultMetadata",
-        description="Optional metadata about successful result (e.g., computed value, output ID).",
-    )
 
     model_config = {
         "populate_by_name": True,
         "json_schema_extra": {
             "example": {
                 "workerId": "worker-email-1",
-                "resultMetadata": {
-                    "provider": "smtp",
-                    "messageId": "abc-123",
-                },
             }
         },
     }
@@ -366,7 +361,7 @@ class FailureRequest(BaseModel):
         alias="workerId",
         description="Worker ID that processed this job.",
     )
-    failure_type: str = Field(
+    failure_type: Literal["TRANSIENT", "PERMANENT"] = Field(
         ...,
         alias="failureType",
         description="Type of failure: TRANSIENT (retry) or PERMANENT (dead-letter). Determines routing.",
@@ -431,7 +426,11 @@ class DlqRequeueResponse(BaseModel):
     job_id: str = Field(..., alias="jobId", description="Job ID.")
     status: str = Field(..., description="New status (always AVAILABLE).")
     run_at: datetime = Field(
-        ..., alias="runAt", description="When job will run (immediately, ISO 8601 UTC)."
+        ...,
+        alias="runAt",
+        description=(
+            "Retained runAt value for the job. Workers can claim the requeued job once this timestamp is due."
+        ),
     )
     attempt_count: int = Field(
         ...,
@@ -495,7 +494,7 @@ class JobExecutionHistoryDetail(BaseModel):
 
 
 class JobDetailResponse(BaseModel):
-    """Detailed information about a specific job including full execution history."""
+    """Detailed information about a specific job including attempt outcome history."""
 
     job_id: str = Field(..., alias="jobId", description="Unique job identifier (UUID).")
     queue_name: str = Field(..., alias="queueName", description="Queue name.")
@@ -787,7 +786,7 @@ class QueueMetricsResponse(BaseModel):
     oldest_available_age_seconds: int | None = Field(
         None,
         alias="oldestAvailableAgeSeconds",
-        description="Age in seconds of oldest unclaimed job in this queue. Null if queue empty.",
+        description="Age in seconds of oldest AVAILABLE job in this queue. Null if no jobs are currently AVAILABLE.",
     )
 
     model_config = {

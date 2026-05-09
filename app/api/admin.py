@@ -46,7 +46,7 @@ def get_db():
     },
     summary="Get detailed job information",
     description="""
-Retrieve complete information about a specific job including metadata, status, and execution history.
+Retrieve information about a specific job including metadata, status, and attempt outcomes.
 
 ## Response Contents
 
@@ -74,12 +74,12 @@ Retrieve complete information about a specific job including metadata, status, a
 - 400: Invalid job ID format
 - 404: Job not found
     """,
-    response_description="Complete job details with full execution history",
+    response_description="Job details with attempt outcome history",
 )
 def get_job_detail(job_id: str, db: Session = Depends(get_db)) -> JobDetailResponse:
     """Get detailed information about a specific job.
 
-    Includes job metadata, current status, execution history, and error details.
+    Includes job metadata, current status, attempt outcomes, and error details.
     """
 
     job_id = job_id.strip()
@@ -209,7 +209,7 @@ def list_jobs(
     Query Parameters:
     - queueName: optional filter by queue name
     - status: optional filter by job status (PENDING, AVAILABLE, LEASED, SUCCEEDED, RETRY_WAIT, DEAD_LETTERED)
-    - limit: max results (1-1000, default 100)
+    - limit: max results (1-2147483647, default 100)
     - offset: pagination offset (default 0)
     """
 
@@ -284,9 +284,9 @@ Returns jobs with:
 
 ## Common Actions
 
-- **Inspect**: Call `/api/jobs/{job_id}` for full execution history
+- **Inspect**: Call `/api/jobs/{job_id}` for attempt outcome history
 - **Fix & Requeue**: After fixing root cause, POST `/api/dlq/jobs/{job_id}/requeue`
-- **Archive**: Delete or mark as acknowledged after resolution
+- **Track externally**: Record any operator resolution in your incident or ticketing system
 
 ## Monitoring
 
@@ -303,7 +303,7 @@ def list_dlq_jobs(
     """List all dead-lettered jobs.
 
     Query Parameters:
-    - limit: max results (1-1000, default 100)
+    - limit: max results (0-2147483647, default 100)
     - offset: pagination offset (default 0)
     """
 
@@ -369,7 +369,7 @@ Retrieve current metrics for a specific queue.
 
 ## Performance
 
-Query is efficient (uses aggregated metrics, not full table scan).
+Returns a point-in-time snapshot from current job rows.
     """,
     response_description="Current metrics snapshot for the queue",
 )
@@ -440,7 +440,7 @@ def get_queue_metrics(
     },
     summary="Requeue a dead-lettered job",
     description="""
-Move a job from the dead-letter queue back to `AVAILABLE` so workers can claim it again.
+Move a job from the dead-letter queue back to `AVAILABLE` so workers can claim it once `runAt` is due.
 
 ## What Gets Reset
 
@@ -463,7 +463,7 @@ def requeue_dlq_job(job_id: str, db: Session = Depends(get_db)):
     """Requeue a dead-lettered job for processing.
 
     Restores the job to AVAILABLE status and resets attempt_count to 0,
-    allowing it to be claimed and processed again by workers.
+    allowing it to be claimed and processed again by workers once run_at is due.
     Only dead-lettered jobs can be requeued.
     """
 
