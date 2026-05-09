@@ -16,6 +16,7 @@ from app.schemas import (
     ListJobsResponse,
     QueueMetricsResponse,
     DlqRequeueResponse,
+    ErrorResponse,
 )
 import uuid as _uuid
 
@@ -33,6 +34,16 @@ def get_db():
 @router.get(
     "/jobs/{job_id}",
     response_model=JobDetailResponse,
+    responses={
+        400: {
+            "model": ErrorResponse,
+            "description": "Invalid job ID format",
+        },
+        404: {
+            "model": ErrorResponse,
+            "description": "Job not found",
+        },
+    },
     summary="Get detailed job information",
     description="""
 Retrieve complete information about a specific job including metadata, status, and execution history.
@@ -74,18 +85,21 @@ def get_job_detail(job_id: str, db: Session = Depends(get_db)) -> JobDetailRespo
     job_id = job_id.strip()
     if not job_id:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="job not found")
+            status_code=status.HTTP_404_NOT_FOUND, detail="job not found"
+        )
 
     try:
         job_uuid = _uuid.UUID(job_id)
     except Exception:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="invalid job id")
+            status_code=status.HTTP_400_BAD_REQUEST, detail="invalid job id"
+        )
 
     job = db.query(Job).filter_by(job_id=job_uuid).one_or_none()
     if job is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="job not found")
+            status_code=status.HTTP_404_NOT_FOUND, detail="job not found"
+        )
 
     # Get execution history
     execution_history = (
@@ -130,6 +144,12 @@ def get_job_detail(job_id: str, db: Session = Depends(get_db)) -> JobDetailRespo
 @router.get(
     "/jobs",
     response_model=ListJobsResponse,
+    responses={
+        400: {
+            "model": ErrorResponse,
+            "description": "Invalid status filter",
+        },
+    },
     summary="List jobs with optional filtering",
     description="""
 List jobs with flexible filtering and pagination.
@@ -205,17 +225,12 @@ def list_jobs(
         except KeyError:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"invalid status: {status_filter}")
+                detail=f"invalid status: {status_filter}",
+            )
 
     total = query.count()
 
-    jobs = (
-        query
-        .order_by(Job.created_at.desc())
-        .limit(limit)
-        .offset(offset)
-        .all()
-    )
+    jobs = query.order_by(Job.created_at.desc()).limit(limit).offset(offset).all()
 
     jobs_data = [
         {
@@ -295,13 +310,7 @@ def list_dlq_jobs(
     query = db.query(Job).filter_by(status=JobStatus.DEAD_LETTERED)
     total = query.count()
 
-    jobs = (
-        query
-        .order_by(Job.created_at.desc())
-        .limit(limit)
-        .offset(offset)
-        .all()
-    )
+    jobs = query.order_by(Job.created_at.desc()).limit(limit).offset(offset).all()
 
     jobs_data = [
         {
@@ -412,7 +421,44 @@ def get_queue_metrics(
     )
 
 
-@router.post("/dlq/jobs/{job_id}/requeue", response_model=DlqRequeueResponse)
+@router.post(
+    "/dlq/jobs/{job_id}/requeue",
+    response_model=DlqRequeueResponse,
+    responses={
+        400: {
+            "model": ErrorResponse,
+            "description": "Invalid job ID format",
+        },
+        404: {
+            "model": ErrorResponse,
+            "description": "Job not found",
+        },
+        409: {
+            "model": ErrorResponse,
+            "description": "Job is not dead-lettered",
+        },
+    },
+    summary="Requeue a dead-lettered job",
+    description="""
+Move a job from the dead-letter queue back to `AVAILABLE` so workers can claim it again.
+
+## What Gets Reset
+
+- `attemptCount` is reset to `0`, granting a fresh retry budget
+- Lease fields are cleared
+- Completion time is cleared
+- DLQ reason and last error fields are cleared
+
+## What Is Preserved
+
+- Original `jobId`
+- Original queue, type, payload, priority, and `runAt`
+- Historical execution attempts for audit/debugging
+
+Only jobs currently in `DEAD_LETTERED` status can be requeued. Other states return `409`.
+    """,
+    response_description="Dead-lettered job restored to AVAILABLE",
+)
 def requeue_dlq_job(job_id: str, db: Session = Depends(get_db)):
     """Requeue a dead-lettered job for processing.
 
@@ -425,17 +471,20 @@ def requeue_dlq_job(job_id: str, db: Session = Depends(get_db)):
         job_uuid = _uuid.UUID(job_id)
     except Exception:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="invalid job id")
+            status_code=status.HTTP_400_BAD_REQUEST, detail="invalid job id"
+        )
 
     stmt = select(Job).where(Job.job_id == job_uuid).with_for_update()
     job = db.execute(stmt).scalar_one_or_none()
     if job is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="job not found")
+            status_code=status.HTTP_404_NOT_FOUND, detail="job not found"
+        )
 
     if job.status != JobStatus.DEAD_LETTERED:
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail="job is not dead-lettered")
+            status_code=status.HTTP_409_CONFLICT, detail="job is not dead-lettered"
+        )
 
     # Reset the job to AVAILABLE state for reprocessing
     job.status = JobStatus.AVAILABLE

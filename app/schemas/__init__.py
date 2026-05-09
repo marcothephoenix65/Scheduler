@@ -17,61 +17,88 @@ class EnqueueJobRequest(BaseModel):
         min_length=1,
         max_length=128,
         alias="queueName",
-        description="Name of the queue to enqueue job to. Used for worker filtering and routing."
+        description="Name of the queue to enqueue job to. Used for worker filtering and routing.",
     )
     job_type: str = Field(
         ...,
         min_length=1,
         max_length=128,
         alias="jobType",
-        description="Type/category of the job (e.g., 'send_email', 'process_image'). Used by workers to select handlers."
+        description="Type/category of the job (e.g., 'send_email', 'process_image'). Used by workers to select handlers.",
     )
     payload: dict[str, Any] = Field(
         ...,
-        description="Job-specific data as a JSON object. Passed to worker for processing."
+        description="Job-specific data as a JSON object. Passed to worker for processing.",
     )
     run_at: Optional[datetime] = Field(
         None,
         alias="runAt",
-        description="When to schedule job execution. If omitted or in the past, job runs immediately. ISO 8601 format."
+        description="When to schedule job execution. If omitted or in the past, job runs immediately. ISO 8601 format.",
     )
     priority: int = Field(
         0,
         ge=-2147483648,
         le=2147483647,
-        description="Priority level for processing order. Higher values processed first. Default 0."
+        description="Priority level for processing order. Higher values processed first. Default 0.",
     )
     max_attempts: int = Field(
         ...,
         ge=1,
         alias="maxAttempts",
-        description="Maximum retry attempts before dead-lettering. Must be >= 1."
+        description="Maximum retry attempts before dead-lettering. Must be >= 1.",
     )
     idempotency_key: Optional[str] = Field(
         None,
         max_length=255,
         alias="idempotencyKey",
-        description="Optional idempotency key. If provided, duplicate requests with same key+payload are deduplicated."
+        description="Optional idempotency key. If provided, duplicate requests with same key+payload are deduplicated.",
     )
 
-    model_config = {"populate_by_name": True}
+    model_config = {
+        "populate_by_name": True,
+        "json_schema_extra": {
+            "example": {
+                "queueName": "emails",
+                "jobType": "send_welcome_email",
+                "payload": {
+                    "userId": "user-123",
+                    "to": "user@example.com",
+                    "template": "welcome",
+                },
+                "priority": 10,
+                "maxAttempts": 3,
+                "idempotencyKey": "welcome-user-123",
+            }
+        },
+    }
 
 
 class EnqueueJobResponse(BaseModel):
     """Response after enqueuing a job."""
 
-    job_id: str = Field(..., alias="jobId",
-                        description="Unique job identifier (UUID).")
-    status: str = Field(...,
-                        description="Current job status (PENDING, AVAILABLE, or LEASED).")
-    run_at: datetime = Field(..., alias="runAt",
-                             description="When the job will run (ISO 8601 UTC).")
+    job_id: str = Field(..., alias="jobId", description="Unique job identifier (UUID).")
+    status: str = Field(
+        ..., description="Current job status (PENDING, AVAILABLE, or LEASED)."
+    )
+    run_at: datetime = Field(
+        ..., alias="runAt", description="When the job will run (ISO 8601 UTC)."
+    )
     deduplicated: bool = Field(
         ...,
-        description="True if this was a duplicate request (same idempotency key+payload) returning existing job."
+        description="True if this was a duplicate request (same idempotency key+payload) returning existing job.",
     )
 
-    model_config = {"populate_by_name": True}
+    model_config = {
+        "populate_by_name": True,
+        "json_schema_extra": {
+            "example": {
+                "jobId": "550e8400-e29b-41d4-a716-446655440000",
+                "status": "AVAILABLE",
+                "runAt": "2026-05-01T12:00:00Z",
+                "deduplicated": False,
+            }
+        },
+    }
 
 
 class ConflictErrorResponse(BaseModel):
@@ -81,39 +108,80 @@ class ConflictErrorResponse(BaseModel):
     error_code: str = Field(
         "IDEMPOTENCY_CONFLICT",
         alias="errorCode",
-        description="Machine-readable error code."
+        description="Machine-readable error code.",
     )
-    idempotency_key: str = Field(..., alias="idempotencyKey",
-                                 description="The conflicting idempotency key.")
+    idempotency_key: str = Field(
+        ..., alias="idempotencyKey", description="The conflicting idempotency key."
+    )
 
-    model_config = {"populate_by_name": True}
+    model_config = {
+        "populate_by_name": True,
+        "json_schema_extra": {
+            "example": {
+                "detail": "Idempotency key conflict",
+                "errorCode": "IDEMPOTENCY_CONFLICT",
+                "idempotencyKey": "welcome-user-123",
+            }
+        },
+    }
+
+
+class ErrorResponse(BaseModel):
+    """Standard error response for request, lookup, and state errors."""
+
+    detail: str = Field(..., description="Human-readable error detail.")
+
+    model_config = {
+        "json_schema_extra": {
+            "example": {
+                "detail": "job not found",
+            }
+        }
+    }
 
 
 class ClaimedJobInfo(BaseModel):
     """Details of a job claimed by a worker."""
 
-    job_id: str = Field(..., alias="jobId",
-                        description="Unique job identifier.")
-    queue_name: str = Field(..., alias="queueName",
-                            description="Queue name this job was enqueued to.")
-    job_type: str = Field(..., alias="jobType",
-                          description="Job type/category.")
-    payload: dict[str, Any] = Field(...,
-                                    description="Job payload from original enqueue request.")
+    job_id: str = Field(..., alias="jobId", description="Unique job identifier.")
+    queue_name: str = Field(
+        ..., alias="queueName", description="Queue name this job was enqueued to."
+    )
+    job_type: str = Field(..., alias="jobType", description="Job type/category.")
+    payload: dict[str, Any] = Field(
+        ..., description="Job payload from original enqueue request."
+    )
     attempt_number: int = Field(
         ...,
         alias="attemptNumber",
-        description="Current attempt number (1-based). Incremented each time job is claimed."
+        description="Current attempt number (1-based). Incremented each time job is claimed.",
     )
-    max_attempts: int = Field(..., alias="maxAttempts",
-                              description="Maximum allowed attempts.")
+    max_attempts: int = Field(
+        ..., alias="maxAttempts", description="Maximum allowed attempts."
+    )
     lease_expires_at: datetime = Field(
         ...,
         alias="leaseExpiresAt",
-        description="When this lease expires (ISO 8601 UTC). Must heartbeat before this time."
+        description="When this lease expires (ISO 8601 UTC). Must heartbeat before this time.",
     )
 
-    model_config = {"populate_by_name": True}
+    model_config = {
+        "populate_by_name": True,
+        "json_schema_extra": {
+            "example": {
+                "jobId": "550e8400-e29b-41d4-a716-446655440000",
+                "queueName": "emails",
+                "jobType": "send_welcome_email",
+                "payload": {
+                    "userId": "user-123",
+                    "to": "user@example.com",
+                },
+                "attemptNumber": 1,
+                "maxAttempts": 3,
+                "leaseExpiresAt": "2026-05-01T12:01:00Z",
+            }
+        },
+    }
 
 
 class WorkerClaimRequest(BaseModel):
@@ -124,38 +192,66 @@ class WorkerClaimRequest(BaseModel):
         min_length=1,
         max_length=128,
         alias="workerId",
-        description="Unique identifier for this worker (e.g., hostname, pod ID)."
+        description="Unique identifier for this worker (e.g., hostname, pod ID).",
     )
     queue_names: list[str] = Field(
         ...,
         alias="queueNames",
-        description="List of queue names to claim jobs from. Jobs claimed in order of priority."
+        description="List of queue names to claim jobs from. Jobs claimed in order of priority.",
     )
     limit: int = Field(
         2,
         ge=1,
         le=2147483647,
-        description="Max jobs to claim in one call. Claim at most N jobs. Default 2."
+        description="Max jobs to claim in one call. Claim at most N jobs. Default 2.",
     )
 
-    model_config = {"populate_by_name": True}
+    model_config = {
+        "populate_by_name": True,
+        "json_schema_extra": {
+            "example": {
+                "workerId": "worker-email-1",
+                "queueNames": ["emails", "webhooks"],
+                "limit": 5,
+            }
+        },
+    }
 
 
 class WorkerClaimResponse(BaseModel):
     """Response containing jobs claimed for processing."""
 
     claimed_jobs: list[ClaimedJobInfo] = Field(
-        ...,
-        alias="claimedJobs",
-        description="List of successfully claimed jobs."
+        ..., alias="claimedJobs", description="List of successfully claimed jobs."
     )
     total_claimed: int = Field(
         ...,
         alias="totalClaimed",
-        description="Number of jobs claimed (length of claimedJobs array)."
+        description="Number of jobs claimed (length of claimedJobs array).",
     )
 
-    model_config = {"populate_by_name": True}
+    model_config = {
+        "populate_by_name": True,
+        "json_schema_extra": {
+            "example": {
+                "claimedJobs": [
+                    {
+                        "jobId": "550e8400-e29b-41d4-a716-446655440000",
+                        "queueName": "emails",
+                        "jobType": "send_welcome_email",
+                        "payload": {
+                            "userId": "user-123",
+                            "to": "user@example.com",
+                        },
+                        "attemptNumber": 1,
+                        "maxAttempts": 3,
+                        "leaseExpiresAt": "2026-05-01T12:01:00Z",
+                    }
+                ],
+                "totalClaimed": 1,
+            }
+        },
+    }
 
 
 class HeartbeatRequest(BaseModel):
@@ -166,16 +262,24 @@ class HeartbeatRequest(BaseModel):
         min_length=1,
         max_length=128,
         alias="workerId",
-        description="Worker ID that claimed this job. Must match original claim."
+        description="Worker ID that claimed this job. Must match original claim.",
     )
     extend_by_seconds: int | None = Field(
         None,
         ge=1,
         alias="extendBySeconds",
-        description="Seconds to extend lease by. If omitted, uses server default (LEASE_DURATION_SECONDS)."
+        description="Seconds to extend lease by. If omitted, uses server default (LEASE_DURATION_SECONDS).",
     )
 
-    model_config = {"populate_by_name": True}
+    model_config = {
+        "populate_by_name": True,
+        "json_schema_extra": {
+            "example": {
+                "workerId": "worker-email-1",
+                "extendBySeconds": 30,
+            }
+        },
+    }
 
 
 class HeartbeatResponse(BaseModel):
@@ -185,10 +289,18 @@ class HeartbeatResponse(BaseModel):
     lease_expires_at: datetime = Field(
         ...,
         alias="leaseExpiresAt",
-        description="New lease expiration time (ISO 8601 UTC)."
+        description="New lease expiration time (ISO 8601 UTC).",
     )
 
-    model_config = {"populate_by_name": True}
+    model_config = {
+        "populate_by_name": True,
+        "json_schema_extra": {
+            "example": {
+                "jobId": "550e8400-e29b-41d4-a716-446655440000",
+                "leaseExpiresAt": "2026-05-01T12:01:30Z",
+            }
+        },
+    }
 
 
 class SuccessRequest(BaseModel):
@@ -199,15 +311,26 @@ class SuccessRequest(BaseModel):
         min_length=1,
         max_length=128,
         alias="workerId",
-        description="Worker ID that processed this job."
+        description="Worker ID that processed this job.",
     )
     result_metadata: dict[str, Any] | None = Field(
         None,
         alias="resultMetadata",
-        description="Optional metadata about successful result (e.g., computed value, output ID)."
+        description="Optional metadata about successful result (e.g., computed value, output ID).",
     )
 
-    model_config = {"populate_by_name": True}
+    model_config = {
+        "populate_by_name": True,
+        "json_schema_extra": {
+            "example": {
+                "workerId": "worker-email-1",
+                "resultMetadata": {
+                    "provider": "smtp",
+                    "messageId": "abc-123",
+                },
+            }
+        },
+    }
 
 
 class SuccessResponse(BaseModel):
@@ -218,10 +341,19 @@ class SuccessResponse(BaseModel):
     completed_at: datetime = Field(
         ...,
         alias="completedAt",
-        description="Timestamp when job was marked completed (ISO 8601 UTC)."
+        description="Timestamp when job was marked completed (ISO 8601 UTC).",
     )
 
-    model_config = {"populate_by_name": True}
+    model_config = {
+        "populate_by_name": True,
+        "json_schema_extra": {
+            "example": {
+                "jobId": "550e8400-e29b-41d4-a716-446655440000",
+                "status": "SUCCEEDED",
+                "completedAt": "2026-05-01T12:00:45Z",
+            }
+        },
+    }
 
 
 class FailureRequest(BaseModel):
@@ -232,25 +364,35 @@ class FailureRequest(BaseModel):
         min_length=1,
         max_length=128,
         alias="workerId",
-        description="Worker ID that processed this job."
+        description="Worker ID that processed this job.",
     )
     failure_type: str = Field(
         ...,
         alias="failureType",
-        description="Type of failure: TRANSIENT (retry) or PERMANENT (dead-letter). Determines routing."
+        description="Type of failure: TRANSIENT (retry) or PERMANENT (dead-letter). Determines routing.",
     )
     error_code: str | None = Field(
         None,
         alias="errorCode",
-        description="Machine-readable error code (e.g., TIMEOUT, VALIDATION_ERROR, DATABASE_ERROR)."
+        description="Machine-readable error code (e.g., TIMEOUT, VALIDATION_ERROR, DATABASE_ERROR).",
     )
     error_message: str | None = Field(
         None,
         alias="errorMessage",
-        description="Human-readable error description for debugging."
+        description="Human-readable error description for debugging.",
     )
 
-    model_config = {"populate_by_name": True}
+    model_config = {
+        "populate_by_name": True,
+        "json_schema_extra": {
+            "example": {
+                "workerId": "worker-email-1",
+                "failureType": "TRANSIENT",
+                "errorCode": "SMTP_TIMEOUT",
+                "errorMessage": "Timed out waiting for provider response",
+            }
+        },
+    }
 
 
 class FailureResponse(BaseModel):
@@ -259,20 +401,28 @@ class FailureResponse(BaseModel):
     job_id: str = Field(..., alias="jobId", description="Job ID.")
     status: str = Field(
         ...,
-        description="New status: RETRY_WAIT (if transient) or DEAD_LETTERED (if permanent/max attempts)."
+        description="New status: RETRY_WAIT (if transient) or DEAD_LETTERED (if permanent/max attempts).",
     )
     attempt_count: int = Field(
-        ...,
-        alias="attemptCount",
-        description="Attempt count after this failure."
+        ..., alias="attemptCount", description="Attempt count after this failure."
     )
     next_run_at: datetime | None = Field(
         None,
         alias="nextRunAt",
-        description="When job will retry (if transient). Null if dead-lettered."
+        description="When job will retry (if transient). Null if dead-lettered.",
     )
 
-    model_config = {"populate_by_name": True}
+    model_config = {
+        "populate_by_name": True,
+        "json_schema_extra": {
+            "example": {
+                "jobId": "550e8400-e29b-41d4-a716-446655440000",
+                "status": "RETRY_WAIT",
+                "attemptCount": 1,
+                "nextRunAt": "2026-05-01T12:02:30Z",
+            }
+        },
+    }
 
 
 class DlqRequeueResponse(BaseModel):
@@ -281,63 +431,73 @@ class DlqRequeueResponse(BaseModel):
     job_id: str = Field(..., alias="jobId", description="Job ID.")
     status: str = Field(..., description="New status (always AVAILABLE).")
     run_at: datetime = Field(
-        ...,
-        alias="runAt",
-        description="When job will run (immediately, ISO 8601 UTC)."
+        ..., alias="runAt", description="When job will run (immediately, ISO 8601 UTC)."
     )
     attempt_count: int = Field(
         ...,
         alias="attemptCount",
-        description="Attempt count after requeue (reset to 0)."
+        description="Attempt count after requeue (reset to 0).",
     )
 
-    model_config = {"populate_by_name": True}
+    model_config = {
+        "populate_by_name": True,
+        "json_schema_extra": {
+            "example": {
+                "jobId": "550e8400-e29b-41d4-a716-446655440000",
+                "status": "AVAILABLE",
+                "runAt": "2026-05-01T12:00:00Z",
+                "attemptCount": 0,
+            }
+        },
+    }
 
 
 # Admin/Inspection endpoint schemas
+
 
 class JobExecutionHistoryDetail(BaseModel):
     """Execution history record for a single job attempt."""
 
     attempt_number: int = Field(
-        ...,
-        alias="attemptNumber",
-        description="Attempt number (1-based)."
+        ..., alias="attemptNumber", description="Attempt number (1-based)."
     )
     worker_id: str | None = Field(
-        None,
-        alias="workerId",
-        description="Worker ID that processed this attempt."
+        None, alias="workerId", description="Worker ID that processed this attempt."
     )
     result_status: str | None = Field(
         None,
         alias="resultStatus",
-        description="Result: SUCCEEDED, RETRY_WAIT, or DEAD_LETTERED."
+        description="Result: SUCCEEDED, RETRY_WAIT, or DEAD_LETTERED.",
     )
     error_code: str | None = Field(
-        None,
-        alias="errorCode",
-        description="Error code if failed."
+        None, alias="errorCode", description="Error code if failed."
     )
     error_message: str | None = Field(
-        None,
-        alias="errorMessage",
-        description="Error message if failed."
+        None, alias="errorMessage", description="Error message if failed."
     )
     finished_at: datetime | None = Field(
-        None,
-        alias="finishedAt",
-        description="When attempt completed (ISO 8601 UTC)."
+        None, alias="finishedAt", description="When attempt completed (ISO 8601 UTC)."
     )
 
-    model_config = {"populate_by_name": True}
+    model_config = {
+        "populate_by_name": True,
+        "json_schema_extra": {
+            "example": {
+                "attemptNumber": 1,
+                "workerId": "worker-email-1",
+                "resultStatus": "SUCCEEDED",
+                "errorCode": None,
+                "errorMessage": None,
+                "finishedAt": "2026-05-01T12:00:45Z",
+            }
+        },
+    }
 
 
 class JobDetailResponse(BaseModel):
     """Detailed information about a specific job including full execution history."""
 
-    job_id: str = Field(..., alias="jobId",
-                        description="Unique job identifier (UUID).")
+    job_id: str = Field(..., alias="jobId", description="Unique job identifier (UUID).")
     queue_name: str = Field(..., alias="queueName", description="Queue name.")
     job_type: str = Field(..., alias="jobType", description="Job type.")
     status: str = Field(..., description="Current job status.")
@@ -346,86 +506,245 @@ class JobDetailResponse(BaseModel):
     attempt_count: int = Field(
         ...,
         alias="attemptCount",
-        description="Number of times job has been claimed/processed."
+        description="Number of times job has been claimed/processed.",
     )
-    max_attempts: int = Field(..., alias="maxAttempts",
-                              description="Maximum allowed attempts.")
-    run_at: datetime = Field(..., alias="runAt",
-                             description="When job runs/ran (ISO 8601 UTC).")
-    created_at: datetime = Field(..., alias="createdAt",
-                                 description="When job was enqueued (ISO 8601 UTC).")
+    max_attempts: int = Field(
+        ..., alias="maxAttempts", description="Maximum allowed attempts."
+    )
+    run_at: datetime = Field(
+        ..., alias="runAt", description="When job runs/ran (ISO 8601 UTC)."
+    )
+    created_at: datetime = Field(
+        ..., alias="createdAt", description="When job was enqueued (ISO 8601 UTC)."
+    )
     completed_at: datetime | None = Field(
         None,
         alias="completedAt",
-        description="When job completed (if succeeded). ISO 8601 UTC."
+        description="When job completed (if succeeded). ISO 8601 UTC.",
     )
     last_error_code: str | None = Field(
-        None,
-        alias="lastErrorCode",
-        description="Error code from last failure."
+        None, alias="lastErrorCode", description="Error code from last failure."
     )
     last_error_message: str | None = Field(
-        None,
-        alias="lastErrorMessage",
-        description="Error message from last failure."
+        None, alias="lastErrorMessage", description="Error message from last failure."
     )
     dlq_reason: str | None = Field(
         None,
         alias="dlqReason",
-        description="Reason job was dead-lettered (if applicable)."
+        description="Reason job was dead-lettered (if applicable).",
     )
     idempotency_key: str | None = Field(
         None,
         alias="idempotencyKey",
-        description="Idempotency key if job was enqueued with one."
+        description="Idempotency key if job was enqueued with one.",
     )
     execution_history: list[JobExecutionHistoryDetail] = Field(
-        ...,
-        alias="executionHistory",
-        description="All attempts and their outcomes."
+        ..., alias="executionHistory", description="All attempts and their outcomes."
     )
 
-    model_config = {"populate_by_name": True}
+    model_config = {
+        "populate_by_name": True,
+        "json_schema_extra": {
+            "example": {
+                "jobId": "550e8400-e29b-41d4-a716-446655440000",
+                "queueName": "emails",
+                "jobType": "send_welcome_email",
+                "status": "SUCCEEDED",
+                "payload": {
+                    "userId": "user-123",
+                    "to": "user@example.com",
+                },
+                "priority": 10,
+                "attemptCount": 1,
+                "maxAttempts": 3,
+                "runAt": "2026-05-01T12:00:00Z",
+                "createdAt": "2026-05-01T12:00:00Z",
+                "completedAt": "2026-05-01T12:00:45Z",
+                "lastErrorCode": None,
+                "lastErrorMessage": None,
+                "dlqReason": None,
+                "idempotencyKey": "welcome-user-123",
+                "executionHistory": [
+                    {
+                        "attemptNumber": 1,
+                        "workerId": "worker-email-1",
+                        "resultStatus": "SUCCEEDED",
+                        "errorCode": None,
+                        "errorMessage": None,
+                        "finishedAt": "2026-05-01T12:00:45Z",
+                    }
+                ],
+            }
+        },
+    }
+
+
+class JobSummary(BaseModel):
+    """Compact job representation returned from the list endpoint."""
+
+    job_id: str = Field(..., alias="jobId", description="Unique job identifier.")
+    queue_name: str = Field(..., alias="queueName", description="Queue name.")
+    job_type: str = Field(..., alias="jobType", description="Job type.")
+    status: str = Field(..., description="Current job status.")
+    attempt_count: int = Field(
+        ..., alias="attemptCount", description="Current attempt count."
+    )
+    max_attempts: int = Field(
+        ..., alias="maxAttempts", description="Maximum allowed attempts."
+    )
+    run_at: datetime = Field(
+        ..., alias="runAt", description="When job is eligible to run."
+    )
+    created_at: datetime = Field(
+        ..., alias="createdAt", description="When job was created."
+    )
+    completed_at: datetime | None = Field(
+        None,
+        alias="completedAt",
+        description="When job reached a terminal state, if applicable.",
+    )
+
+    model_config = {
+        "populate_by_name": True,
+        "json_schema_extra": {
+            "example": {
+                "jobId": "550e8400-e29b-41d4-a716-446655440000",
+                "queueName": "emails",
+                "jobType": "send_welcome_email",
+                "status": "AVAILABLE",
+                "attemptCount": 0,
+                "maxAttempts": 3,
+                "runAt": "2026-05-01T12:00:00Z",
+                "createdAt": "2026-05-01T12:00:00Z",
+                "completedAt": None,
+            }
+        },
+    }
+
+
+class DLQJobSummary(BaseModel):
+    """Compact dead-lettered job representation returned from the DLQ endpoint."""
+
+    job_id: str = Field(..., alias="jobId", description="Unique job identifier.")
+    queue_name: str = Field(..., alias="queueName", description="Queue name.")
+    job_type: str = Field(..., alias="jobType", description="Job type.")
+    attempt_count: int = Field(
+        ..., alias="attemptCount", description="Final attempt count."
+    )
+    max_attempts: int = Field(
+        ..., alias="maxAttempts", description="Maximum allowed attempts."
+    )
+    dlq_reason: str | None = Field(
+        None,
+        alias="dlqReason",
+        description="Reason the job entered the dead-letter queue.",
+    )
+    created_at: datetime = Field(
+        ..., alias="createdAt", description="When job was created."
+    )
+    completed_at: datetime | None = Field(
+        None,
+        alias="completedAt",
+        description="When job was dead-lettered.",
+    )
+    last_error_code: str | None = Field(
+        None,
+        alias="lastErrorCode",
+        description="Last machine-readable error code.",
+    )
+
+    model_config = {
+        "populate_by_name": True,
+        "json_schema_extra": {
+            "example": {
+                "jobId": "550e8400-e29b-41d4-a716-446655440000",
+                "queueName": "emails",
+                "jobType": "send_welcome_email",
+                "attemptCount": 3,
+                "maxAttempts": 3,
+                "dlqReason": "SMTP_TIMEOUT",
+                "createdAt": "2026-05-01T12:00:00Z",
+                "completedAt": "2026-05-01T12:05:00Z",
+                "lastErrorCode": "SMTP_TIMEOUT",
+            }
+        },
+    }
 
 
 class ListJobsResponse(BaseModel):
     """Response for listing jobs with optional filtering."""
 
-    jobs: list[dict[str, Any]] = Field(
-        ...,
-        description="Array of job summaries matching the filter criteria."
+    jobs: list[JobSummary] = Field(
+        ..., description="Array of job summaries matching the filter criteria."
     )
     total: int = Field(
-        ...,
-        description="Total number of jobs matching filters (for pagination)."
+        ..., description="Total number of jobs matching filters (for pagination)."
     )
     limit: int = Field(
-        ...,
-        description="Limit parameter from request (max results per page)."
+        ..., description="Limit parameter from request (max results per page)."
     )
     offset: int = Field(
-        ...,
-        description="Offset parameter from request (pagination position)."
+        ..., description="Offset parameter from request (pagination position)."
     )
 
-    model_config = {"populate_by_name": True}
+    model_config = {
+        "populate_by_name": True,
+        "json_schema_extra": {
+            "example": {
+                "jobs": [
+                    {
+                        "jobId": "550e8400-e29b-41d4-a716-446655440000",
+                        "queueName": "emails",
+                        "jobType": "send_welcome_email",
+                        "status": "AVAILABLE",
+                        "attemptCount": 0,
+                        "maxAttempts": 3,
+                        "runAt": "2026-05-01T12:00:00Z",
+                        "createdAt": "2026-05-01T12:00:00Z",
+                        "completedAt": None,
+                    }
+                ],
+                "total": 1,
+                "limit": 100,
+                "offset": 0,
+            }
+        },
+    }
 
 
 class DLQListResponse(BaseModel):
     """Response for listing dead-lettered jobs."""
 
-    jobs: list[dict[str, Any]] = Field(
-        ...,
-        description="Array of dead-lettered job summaries."
+    jobs: list[DLQJobSummary] = Field(
+        ..., description="Array of dead-lettered job summaries."
     )
-    total: int = Field(
-        ...,
-        description="Total number of dead-lettered jobs."
-    )
+    total: int = Field(..., description="Total number of dead-lettered jobs.")
     limit: int = Field(..., description="Limit parameter from request.")
     offset: int = Field(..., description="Offset parameter from request.")
 
-    model_config = {"populate_by_name": True}
+    model_config = {
+        "populate_by_name": True,
+        "json_schema_extra": {
+            "example": {
+                "jobs": [
+                    {
+                        "jobId": "550e8400-e29b-41d4-a716-446655440000",
+                        "queueName": "emails",
+                        "jobType": "send_welcome_email",
+                        "attemptCount": 3,
+                        "maxAttempts": 3,
+                        "dlqReason": "SMTP_TIMEOUT",
+                        "createdAt": "2026-05-01T12:00:00Z",
+                        "completedAt": "2026-05-01T12:05:00Z",
+                        "lastErrorCode": "SMTP_TIMEOUT",
+                    }
+                ],
+                "total": 1,
+                "limit": 100,
+                "offset": 0,
+            }
+        },
+    }
 
 
 class QueueMetricsResponse(BaseModel):
@@ -433,44 +752,57 @@ class QueueMetricsResponse(BaseModel):
 
     queue_name: str = Field(..., alias="queueName", description="Queue name.")
     total_jobs: int = Field(
-        ...,
-        alias="totalJobs",
-        description="Total jobs ever created in this queue."
+        ..., alias="totalJobs", description="Total jobs ever created in this queue."
     )
     available_count: int = Field(
         ...,
         alias="availableJobs",
-        description="Jobs in AVAILABLE status (ready to claim)."
+        description="Jobs in AVAILABLE status (ready to claim).",
     )
     pending_jobs: int = Field(
         ...,
         alias="pendingJobs",
-        description="Jobs in PENDING status (scheduled for future)."
+        description="Jobs in PENDING status (scheduled for future).",
     )
     leased_jobs: int = Field(
         ...,
         alias="leasedJobs",
-        description="Jobs in LEASED status (currently processing)."
+        description="Jobs in LEASED status (currently processing).",
     )
     succeeded_jobs: int = Field(
         ...,
         alias="succeededJobs",
-        description="Jobs in SUCCEEDED status (completed successfully)."
+        description="Jobs in SUCCEEDED status (completed successfully).",
     )
     retry_wait_jobs: int = Field(
         ...,
         alias="retryWaitJobs",
-        description="Jobs in RETRY_WAIT status (waiting for retry)."
+        description="Jobs in RETRY_WAIT status (waiting for retry).",
     )
     dead_lettered_jobs: int = Field(
         ...,
         alias="deadLetteredJobs",
-        description="Jobs in DEAD_LETTERED status (failed permanently)."
+        description="Jobs in DEAD_LETTERED status (failed permanently).",
     )
     oldest_available_age_seconds: int | None = Field(
         None,
         alias="oldestAvailableAgeSeconds",
-        description="Age in seconds of oldest unclaimed job in this queue. Null if queue empty."
+        description="Age in seconds of oldest unclaimed job in this queue. Null if queue empty.",
     )
 
-    model_config = {"populate_by_name": True}
+    model_config = {
+        "populate_by_name": True,
+        "json_schema_extra": {
+            "example": {
+                "queueName": "emails",
+                "totalJobs": 10,
+                "availableJobs": 3,
+                "pendingJobs": 1,
+                "leasedJobs": 2,
+                "succeededJobs": 2,
+                "retryWaitJobs": 1,
+                "deadLetteredJobs": 1,
+                "oldestAvailableAgeSeconds": 42,
+            }
+        },
+    }

@@ -10,6 +10,7 @@ from app.schemas import (
     EnqueueJobRequest,
     EnqueueJobResponse,
     ConflictErrorResponse,
+    ErrorResponse,
 )
 from app.core.idempotency import compute_request_hash
 from app.core.metrics import (
@@ -39,8 +40,12 @@ def get_db():
     responses={
         409: {
             "model": ConflictErrorResponse,
-            "description": "Idempotency key conflict: same key with different payload"
-        }
+            "description": "Idempotency key conflict: same key with different payload",
+        },
+        500: {
+            "model": ErrorResponse,
+            "description": "Unexpected database integrity error",
+        },
     },
     summary="Enqueue a new job",
     description="""
@@ -69,13 +74,15 @@ When `idempotencyKey` is provided:
 ## Response Status Codes
 
 - `200`: Job successfully enqueued or deduplicated
-- `400`: Invalid request parameters
+- `422`: Invalid request body or parameters
 - `409`: Idempotency key conflict
 - `500`: Internal error (rare)
     """,
     response_description="Job successfully enqueued with unique ID and status",
 )
-def enqueue_job(req: EnqueueJobRequest, db: Session = Depends(get_db)) -> EnqueueJobResponse:
+def enqueue_job(
+    req: EnqueueJobRequest, db: Session = Depends(get_db)
+) -> EnqueueJobResponse:
     """Enqueue a job with optional idempotency protection.
 
     Behavior follows Phase 4 of the project plan:
@@ -149,7 +156,9 @@ def enqueue_job(req: EnqueueJobRequest, db: Session = Depends(get_db)) -> Enqueu
         if req.idempotency_key:
             existing = (
                 db.query(Job)
-                .filter_by(queue_name=req.queue_name, idempotency_key=req.idempotency_key)
+                .filter_by(
+                    queue_name=req.queue_name, idempotency_key=req.idempotency_key
+                )
                 .one()
             )
             if existing.request_hash == request_hash:
@@ -178,10 +187,12 @@ def enqueue_job(req: EnqueueJobRequest, db: Session = Depends(get_db)) -> Enqueu
         # receive a JSON error response instead of an unhandled exception.
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            content={"detail": "Internal server error",
-                     "error": "INTEGRITY_ERROR"},
+            content={"detail": "Internal server error"},
         )
 
     return EnqueueJobResponse(
-        jobId=str(job.job_id), status=job.status.value, runAt=job.run_at, deduplicated=False
+        jobId=str(job.job_id),
+        status=job.status.value,
+        runAt=job.run_at,
+        deduplicated=False,
     )

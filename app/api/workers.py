@@ -27,6 +27,7 @@ from app.models import Job, JobStatus
 from app.models import JobExecutionHistory
 from app.schemas import (
     ClaimedJobInfo,
+    ErrorResponse,
     HeartbeatRequest,
     HeartbeatResponse,
     FailureRequest,
@@ -76,8 +77,8 @@ Ownership is verified via **worker ID + lease expiration time**. Only the worker
 Jobs are claimed if they match ANY of:
 
 - Status `AVAILABLE` (ready now)
-- Status `PENDING` with `runAt` ≤ now (scheduled became available)
-- Status `RETRY_WAIT` with `runAt` ≤ now (retry ready)
+- Status `PENDING` with `runAt` <= now (scheduled became available)
+- Status `RETRY_WAIT` with `runAt` <= now (retry ready)
 - Status `LEASED` with expired lease (recovery from dead worker)
 
 ## Ordering
@@ -130,7 +131,12 @@ def claim_jobs(
                     # Freshly available jobs and due retry/pending jobs
                     and_(
                         Job.status.in_(
-                            [JobStatus.AVAILABLE, JobStatus.PENDING, JobStatus.RETRY_WAIT]),
+                            [
+                                JobStatus.AVAILABLE,
+                                JobStatus.PENDING,
+                                JobStatus.RETRY_WAIT,
+                            ]
+                        ),
                         Job.run_at <= now,
                     ),
                     # Jobs whose leases have expired (recovery)
@@ -207,6 +213,20 @@ def claim_jobs(
 @router.post(
     "/worker/jobs/{job_id}/heartbeat",
     response_model=HeartbeatResponse,
+    responses={
+        400: {
+            "model": ErrorResponse,
+            "description": "Invalid job ID format",
+        },
+        404: {
+            "model": ErrorResponse,
+            "description": "Job not found",
+        },
+        409: {
+            "model": ErrorResponse,
+            "description": "Job is not leased, caller is not owner, or lease expired",
+        },
+    },
     summary="Extend job lease (heartbeat)",
     description="""
 Send a heartbeat to extend the lease for an in-progress job.
@@ -236,14 +256,17 @@ Returns 409 Conflict if:
     """,
     response_description="New lease expiration time",
 )
-def heartbeat_job(job_id: str, req: HeartbeatRequest, db: Session = Depends(get_db)) -> HeartbeatResponse:
+def heartbeat_job(
+    job_id: str, req: HeartbeatRequest, db: Session = Depends(get_db)
+) -> HeartbeatResponse:
     """Extend the lease for a job. Only current lease owner may extend while lease still valid."""
 
     try:
         job_uuid = _uuid.UUID(job_id)
     except Exception:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="invalid job id")
+            status_code=status.HTTP_400_BAD_REQUEST, detail="invalid job id"
+        )
 
     now = datetime.now(timezone.utc)
 
@@ -251,19 +274,23 @@ def heartbeat_job(job_id: str, req: HeartbeatRequest, db: Session = Depends(get_
     job = db.execute(stmt).scalar_one_or_none()
     if job is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="job not found")
+            status_code=status.HTTP_404_NOT_FOUND, detail="job not found"
+        )
 
     if job.status != JobStatus.LEASED:
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail="job not leased")
+            status_code=status.HTTP_409_CONFLICT, detail="job not leased"
+        )
 
     if job.lease_owner != req.worker_id:
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail="not lease owner")
+            status_code=status.HTTP_409_CONFLICT, detail="not lease owner"
+        )
 
     if job.lease_expires_at is None or job.lease_expires_at < now:
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail="lease expired")
+            status_code=status.HTTP_409_CONFLICT, detail="lease expired"
+        )
 
     extend_by = req.extend_by_seconds or settings.lease_duration_seconds
     base_expiry = max(now, job.lease_expires_at)
@@ -292,6 +319,20 @@ def heartbeat_job(job_id: str, req: HeartbeatRequest, db: Session = Depends(get_
 @router.post(
     "/worker/jobs/{job_id}/success",
     response_model=SuccessResponse,
+    responses={
+        400: {
+            "model": ErrorResponse,
+            "description": "Invalid job ID format",
+        },
+        404: {
+            "model": ErrorResponse,
+            "description": "Job not found",
+        },
+        409: {
+            "model": ErrorResponse,
+            "description": "Job is not leased, caller is not owner, lease expired, or transition is invalid",
+        },
+    },
     summary="Mark job as successfully completed",
     description="""
 Report that a job was successfully processed and completed.
@@ -326,14 +367,17 @@ Returns 409 Conflict if:
     """,
     response_description="Job marked as succeeded with completion timestamp",
 )
-def success_job(job_id: str, req: SuccessRequest, db: Session = Depends(get_db)) -> SuccessResponse:
+def success_job(
+    job_id: str, req: SuccessRequest, db: Session = Depends(get_db)
+) -> SuccessResponse:
     """Mark a leased job as succeeded. Only current lease owner can ack success while lease valid."""
 
     try:
         job_uuid = _uuid.UUID(job_id)
     except Exception:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="invalid job id")
+            status_code=status.HTTP_400_BAD_REQUEST, detail="invalid job id"
+        )
 
     now = datetime.now(timezone.utc)
 
@@ -342,33 +386,43 @@ def success_job(job_id: str, req: SuccessRequest, db: Session = Depends(get_db))
     job = db.execute(stmt).scalar_one_or_none()
     if job is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="job not found")
+            status_code=status.HTTP_404_NOT_FOUND, detail="job not found"
+        )
 
     if job.status != JobStatus.LEASED:
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail="job not leased")
+            status_code=status.HTTP_409_CONFLICT, detail="job not leased"
+        )
 
     if job.lease_owner != req.worker_id:
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail="not lease owner")
+            status_code=status.HTTP_409_CONFLICT, detail="not lease owner"
+        )
 
     if job.lease_expires_at is None or job.lease_expires_at < now:
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail="lease expired")
+            status_code=status.HTTP_409_CONFLICT, detail="lease expired"
+        )
 
     # Use transition helper to perform state transition
     try:
-        job = transition_job_state(db, job_uuid, JobStatus.SUCCEEDED,
-                                   expected_state=JobStatus.LEASED, lease_owner=req.worker_id)
+        job = transition_job_state(
+            db,
+            job_uuid,
+            JobStatus.SUCCEEDED,
+            expected_state=JobStatus.LEASED,
+            lease_owner=req.worker_id,
+        )
     except ValueError:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="job not found")
+            status_code=status.HTTP_404_NOT_FOUND, detail="job not found"
+        )
     except LeaseError:
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail="not lease owner")
+            status_code=status.HTTP_409_CONFLICT, detail="not lease owner"
+        )
     except InvalidTransition as e:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail=str(e))
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
 
     # update latest execution history
     eh = (
@@ -389,12 +443,28 @@ def success_job(job_id: str, req: SuccessRequest, db: Session = Depends(get_db))
     )
     refresh_queue_metrics(db, job.queue_name)
 
-    return SuccessResponse(jobId=str(job.job_id), status=job.status.value, completedAt=job.completed_at)
+    return SuccessResponse(
+        jobId=str(job.job_id), status=job.status.value, completedAt=job.completed_at
+    )
 
 
 @router.post(
     "/worker/jobs/{job_id}/failure",
     response_model=FailureResponse,
+    responses={
+        400: {
+            "model": ErrorResponse,
+            "description": "Invalid job ID format",
+        },
+        404: {
+            "model": ErrorResponse,
+            "description": "Job not found",
+        },
+        409: {
+            "model": ErrorResponse,
+            "description": "Job is not leased, caller is not owner, or lease expired",
+        },
+    },
     summary="Report job processing failure",
     description="""
 Report that a job failed during processing.
@@ -444,14 +514,17 @@ Increments:
     """,
     response_description="Failure processed; job either scheduled for retry or dead-lettered",
 )
-def failure_job(job_id: str, req: FailureRequest, db: Session = Depends(get_db)) -> FailureResponse:
+def failure_job(
+    job_id: str, req: FailureRequest, db: Session = Depends(get_db)
+) -> FailureResponse:
     """Mark a leased job as failed. Handles transient retries with backoff or permanent DLQ move."""
 
     try:
         job_uuid = _uuid.UUID(job_id)
     except Exception:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="invalid job id")
+            status_code=status.HTTP_400_BAD_REQUEST, detail="invalid job id"
+        )
 
     now = datetime.now(timezone.utc)
 
@@ -459,31 +532,41 @@ def failure_job(job_id: str, req: FailureRequest, db: Session = Depends(get_db))
     job = db.execute(stmt).scalar_one_or_none()
     if job is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="job not found")
+            status_code=status.HTTP_404_NOT_FOUND, detail="job not found"
+        )
 
     if job.status != JobStatus.LEASED:
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail="job not leased")
+            status_code=status.HTTP_409_CONFLICT, detail="job not leased"
+        )
 
     if job.lease_owner != req.worker_id:
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail="not lease owner")
+            status_code=status.HTTP_409_CONFLICT, detail="not lease owner"
+        )
 
     if job.lease_expires_at is None or job.lease_expires_at < now:
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail="lease expired")
+            status_code=status.HTTP_409_CONFLICT, detail="lease expired"
+        )
 
     # classify failure
     failure_type = req.failure_type.upper()
 
     # If permanent or no attempts remain -> DLQ
-    attempts_after = (job.attempt_count or 0)
+    attempts_after = job.attempt_count or 0
     at_max = attempts_after >= job.max_attempts
 
     if failure_type == "PERMANENT" or at_max:
         # move to DLQ
-        job = transition_job_state(db, job.job_id, JobStatus.DEAD_LETTERED, expected_state=JobStatus.LEASED,
-                                   lease_owner=req.worker_id, dlq_reason=(req.error_code or "PERMANENT_FAILURE"))
+        job = transition_job_state(
+            db,
+            job.job_id,
+            JobStatus.DEAD_LETTERED,
+            expected_state=JobStatus.LEASED,
+            lease_owner=req.worker_id,
+            dlq_reason=(req.error_code or "PERMANENT_FAILURE"),
+        )
         # update execution history
         eh = (
             db.query(JobExecutionHistory)
@@ -500,27 +583,42 @@ def failure_job(job_id: str, req: FailureRequest, db: Session = Depends(get_db))
             db.commit()
 
         JOBS_FAILED_TOTAL.labels(
-            queue_name=job.queue_name, failure_type=failure_type).inc()
+            queue_name=job.queue_name, failure_type=failure_type
+        ).inc()
         JOBS_DEAD_LETTERED_TOTAL.labels(
             queue_name=job.queue_name,
-            reason="max_attempts" if at_max and failure_type != "PERMANENT" else "permanent",
+            reason="max_attempts"
+            if at_max and failure_type != "PERMANENT"
+            else "permanent",
         ).inc()
         END_TO_END_LATENCY_SECONDS.labels(outcome="dead_lettered").observe(
             (now - job.created_at).total_seconds()
         )
         refresh_queue_metrics(db, job.queue_name)
 
-        return FailureResponse(jobId=str(job.job_id), status=job.status.value, attemptCount=job.attempt_count, nextRunAt=None)
+        return FailureResponse(
+            jobId=str(job.job_id),
+            status=job.status.value,
+            attemptCount=job.attempt_count,
+            nextRunAt=None,
+        )
 
     # transient failure -> schedule retry using resolved retry policy
-    attempt_num = (job.attempt_count or 0)
+    attempt_num = job.attempt_count or 0
     retry_policy = resolve_retry_policy(job.queue_name, job.job_type)
     delay = compute_next_retry_delay_seconds(attempt_num, retry_policy)
     next_run = now + timedelta(seconds=delay)
 
     # mark RETRY_WAIT and set run_at
-    job = transition_job_state(db, job.job_id, JobStatus.RETRY_WAIT, expected_state=JobStatus.LEASED,
-                               lease_owner=req.worker_id, error_code=req.error_code, error_message=req.error_message)
+    job = transition_job_state(
+        db,
+        job.job_id,
+        JobStatus.RETRY_WAIT,
+        expected_state=JobStatus.LEASED,
+        lease_owner=req.worker_id,
+        error_code=req.error_code,
+        error_message=req.error_message,
+    )
     job.run_at = next_run
     db.add(job)
 
@@ -541,9 +639,13 @@ def failure_job(job_id: str, req: FailureRequest, db: Session = Depends(get_db))
 
     db.commit()
 
-    JOBS_FAILED_TOTAL.labels(queue_name=job.queue_name,
-                             failure_type=failure_type).inc()
+    JOBS_FAILED_TOTAL.labels(queue_name=job.queue_name, failure_type=failure_type).inc()
     JOBS_RETRIED_TOTAL.labels(queue_name=job.queue_name).inc()
     refresh_queue_metrics(db, job.queue_name)
 
-    return FailureResponse(jobId=str(job.job_id), status=job.status.value, attemptCount=job.attempt_count, nextRunAt=next_run)
+    return FailureResponse(
+        jobId=str(job.job_id),
+        status=job.status.value,
+        attemptCount=job.attempt_count,
+        nextRunAt=next_run,
+    )

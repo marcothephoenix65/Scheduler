@@ -9,7 +9,7 @@ from app.api.metrics import router as metrics_router
 description = """
 ## A Reliable Job Scheduler
 
-A reliable backend job scheduling system built with FastAPI and PostgreSQL.
+Durable backend job scheduling built with FastAPI and PostgreSQL.
 
 ### Core Features
 
@@ -21,29 +21,62 @@ A reliable backend job scheduling system built with FastAPI and PostgreSQL.
 - **Observable**: Prometheus metrics for job throughput, latencies, and queue depth
 - **Failure Handling**: Configurable retry policies with exponential backoff and dead-letter queue routing
 
-### API Structure
+### Swagger Workflow
 
-- **Producer API** (`/api/jobs`): Enqueue jobs with optional idempotency protection
-- **Worker API** (`/api/worker`): Claim, process, and report job outcomes
-- **Admin API** (`/api/jobs`, `/api/queues`): Inspect job details, list jobs, manage DLQ
-- **Observability** (`/metrics`): Prometheus exposition format metrics
+Use the examples in each operation to try the common flow:
 
-### Getting Started
-
-1. **Enqueue a job**: POST `/api/jobs` with queue name, job type, and payload
-2. **Claim jobs**: POST `/api/worker/claim` to get jobs ready for processing
-3. **Report result**: POST `/api/worker/jobs/{job_id}/success` or `/failure` with outcome
-4. **Monitor**: GET `/metrics` for Prometheus-compatible metrics
+1. **Enqueue a job** with `POST /api/jobs`.
+2. **Claim work** with `POST /api/worker/claim`.
+3. **Heartbeat or finish** with the worker job endpoints.
+4. **Inspect and recover** with the admin endpoints.
+5. **Monitor** Prometheus metrics at `GET /metrics`.
 
 ### Request/Response Format
 
 All JSON payloads use **camelCase** field names. Timestamps are ISO 8601 UTC.
+Validation errors use FastAPI's standard `422` response shape. State, ownership, and lease conflicts return `409`.
 """
+
+openapi_tags = [
+    {
+        "name": "Health",
+        "description": "Process-level checks for load balancers and local smoke tests.",
+    },
+    {
+        "name": "Producer API",
+        "description": "Create immediate or scheduled jobs, with optional queue-scoped idempotency.",
+    },
+    {
+        "name": "Worker API",
+        "description": "Claim jobs, extend leases, and report success or failure from distributed workers.",
+    },
+    {
+        "name": "Admin API",
+        "description": "Inspect jobs, list queues, review dead-lettered jobs, and requeue failed work.",
+    },
+    {
+        "name": "Observability",
+        "description": "Runtime metrics. Prometheus `/metrics` is intentionally excluded from OpenAPI.",
+    },
+]
 
 app = FastAPI(
     title="Reliable Job Scheduler API",
     description=description,
     version="1.0.0",
+    openapi_tags=openapi_tags,
+    servers=[
+        {
+            "url": "http://127.0.0.1:8000",
+            "description": "Local development server",
+        }
+    ],
+    swagger_ui_parameters={
+        "defaultModelsExpandDepth": 2,
+        "displayRequestDuration": True,
+        "filter": True,
+        "tryItOutEnabled": True,
+    },
     contact={
         "name": "Job Scheduler Support",
         "url": "https://github.com/marcothephoenix65/Scheduler",
