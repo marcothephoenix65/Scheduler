@@ -43,6 +43,16 @@ def clear_jobs_table() -> None:
         connection.execute(Job.__table__.delete())
 
 
+def clear_job(job_id: uuid.UUID) -> None:
+    with engine.begin() as connection:
+        connection.execute(
+            JobExecutionHistory.__table__.delete().where(
+                JobExecutionHistory.job_id == job_id
+            )
+        )
+        connection.execute(Job.__table__.delete().where(Job.job_id == job_id))
+
+
 # ============================================================================
 # UNIT TESTS: Backoff Calculation
 # ============================================================================
@@ -935,17 +945,18 @@ class TestPropertyBasedInvariants:
 
     @hypo_settings(deadline=None)
     @given(
+        st.uuids(version=4),
         st.integers(min_value=1, max_value=100),
         st.integers(min_value=1, max_value=10),
     )
     def test_invariant_attempt_count_never_decreases(
-        self, initial_attempts, additional_attempts
+        self, job_id, initial_attempts, additional_attempts
     ):
         """Attempt count should never decrease."""
-        clear_jobs_table()
+        clear_job(job_id)
         db_session = SessionLocal()
         try:
-            job_id = uuid.uuid4()
+            base_time = datetime(2099, 1, 1, tzinfo=timezone.utc)
             job = Job(
                 job_id=job_id,
                 queue_name="test",
@@ -953,7 +964,7 @@ class TestPropertyBasedInvariants:
                 payload_json={},
                 status=JobStatus.AVAILABLE,
                 priority=0,
-                run_at=datetime.now(timezone.utc),
+                run_at=base_time,
                 attempt_count=initial_attempts,
                 max_attempts=initial_attempts + additional_attempts,
             )
@@ -962,7 +973,7 @@ class TestPropertyBasedInvariants:
 
             prev_attempt_count = initial_attempts
 
-            for _ in range(min(additional_attempts, 5)):
+            for attempt_index in range(min(additional_attempts, 5)):
                 job = db_session.get(Job, job_id)
                 assert job is not None
                 job.status = JobStatus.AVAILABLE
@@ -977,8 +988,8 @@ class TestPropertyBasedInvariants:
                     JobStatus.LEASED,
                     expected_state=JobStatus.AVAILABLE,
                     lease_owner="worker",
-                    lease_expires_at=datetime.now(timezone.utc)
-                    + timedelta(minutes=5),
+                    lease_expires_at=base_time
+                    + timedelta(minutes=attempt_index + 5),
                 )
 
                 current_job = db_session.get(Job, job_id)
@@ -987,7 +998,7 @@ class TestPropertyBasedInvariants:
                 prev_attempt_count = current_job.attempt_count
         finally:
             db_session.close()
-            clear_jobs_table()
+            clear_job(job_id)
 
     @given(st.just(datetime.now(timezone.utc)))
     def test_invariant_succeeded_job_has_no_lease(self, now):

@@ -62,7 +62,7 @@ python -m alembic upgrade head
 6. Start the API.
 
 ```powershell
-uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+python -m uvicorn app.main:app --reload
 ```
 
 7. Open the local docs and health check.
@@ -77,6 +77,47 @@ Expected health response:
 ```json
 {"status":"ok"}
 ```
+
+## Clean-Machine Smoke Test
+
+From a fresh clone or clean local directory, follow Quick Start, then verify
+the public API from a second terminal.
+
+```powershell
+$base = "http://127.0.0.1:8000"
+
+Invoke-RestMethod "$base/health"
+(Invoke-WebRequest "$base/docs").StatusCode
+(Invoke-WebRequest "$base/metrics").StatusCode
+
+$enqueueBody = @{
+    queueName = "smoke"
+    jobType = "smoke"
+    payload = @{ ok = $true }
+    maxAttempts = 3
+} | ConvertTo-Json -Depth 5
+
+$job = Invoke-RestMethod -Method Post -Uri "$base/api/jobs" -Body $enqueueBody -ContentType "application/json"
+
+$claimBody = @{
+    workerId = "smoke-worker"
+    queueNames = @("smoke")
+    limit = 1
+} | ConvertTo-Json -Depth 5
+
+$claim = Invoke-RestMethod -Method Post -Uri "$base/api/worker/claim" -Body $claimBody -ContentType "application/json"
+$claimedJob = $claim.claimedJobs[0]
+
+$successBody = @{
+    workerId = "smoke-worker"
+    resultMetadata = @{ ok = $true }
+} | ConvertTo-Json -Depth 5
+
+Invoke-RestMethod -Method Post -Uri "$base/api/worker/jobs/$($claimedJob.jobId)/success" -Body $successBody -ContentType "application/json"
+Invoke-RestMethod "$base/api/jobs/$($job.jobId)"
+```
+
+The canonical job inspection endpoint is `GET /api/jobs/{job_id}`.
 
 ## API Surface
 
@@ -129,6 +170,51 @@ $claim = @{
 } | ConvertTo-Json
 
 Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/worker/claim -Body $claim -ContentType "application/json"
+```
+
+## Demo Scripts
+
+The demo scripts use only the Python standard library and expect the API to be
+running at `http://127.0.0.1:8000`. Set `SCHEDULER_API_URL` or pass
+`--base-url` to point them somewhere else.
+
+```powershell
+python scripts/demo_lifecycle.py
+python scripts/demo_crash_recovery.py
+python scripts/demo_concurrent_workers.py --jobs 100 --workers 10
+```
+
+`demo_lifecycle.py` proves:
+
+- enqueue -> claim -> success
+- enqueue -> claim -> transient failure -> retry -> success
+- enqueue -> claim -> permanent failure -> DLQ
+
+`demo_crash_recovery.py` proves:
+
+- worker claims
+- worker crashes
+- lease expires
+- new worker reclaims
+- old worker ack rejected
+- new worker succeeds
+
+`demo_concurrent_workers.py` proves:
+
+- many workers
+- many jobs
+- no double-claim
+- all jobs terminal
+
+The crash recovery demo waits for the configured lease duration. For a faster
+local demo, start the API with a short lease and retry delay:
+
+```powershell
+$env:LEASE_DURATION_SECONDS = "2"
+$env:INITIAL_BACKOFF_SECONDS = "1"
+$env:BACKOFF_JITTER_MIN_FACTOR = "1"
+$env:BACKOFF_JITTER_MAX_FACTOR = "1"
+python -m uvicorn app.main:app --reload
 ```
 
 ## Configuration

@@ -436,7 +436,7 @@ GET /metrics
 POST /api/jobs
 POST /api/worker/claim
 POST /api/worker/jobs/{id}/success
-GET /api/admin/jobs/{id}
+GET /api/jobs/{id}
 ```
 
 The key test is:
