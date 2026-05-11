@@ -7,6 +7,8 @@ jobs or duplicated downstream side effects.
 
 Producers can pass `idempotencyKey` when calling `POST /api/jobs`.
 
+If `API_KEY` is configured, include `X-API-Key` on the enqueue request.
+
 ## Matching Model
 
 Idempotency keys are scoped by queue:

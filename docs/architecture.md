@@ -9,6 +9,8 @@ The service exposes producer, worker, inspection, DLQ, and metrics endpoints.
 Workers are external processes that call the worker API to claim jobs and then
 acknowledge success or failure.
 
+When configured, the `/api/*` routes require API key headers: `X-API-Key` for producer and worker calls, `X-Admin-Api-Key` for admin calls. Health, readiness, and metrics stay public.
+
 ## Core Components
 
 - `app.main`: FastAPI app wiring plus health and readiness checks.

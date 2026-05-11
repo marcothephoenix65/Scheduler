@@ -19,6 +19,9 @@ Then open:
 Use `/health` for process liveness checks and `/ready` for scheduler traffic
 checks that confirm PostgreSQL is reachable.
 
+If `API_KEY` or `ADMIN_API_KEY` are configured, the `/api/*` endpoints in the
+Swagger UI and the smoke tests below need matching headers.
+
 ## Environment
 
 Create a `.env` file with the required database URL:
@@ -30,6 +33,8 @@ DATABASE_URL=postgresql+psycopg://app:app@localhost:5433/scheduler
 Optional:
 
 ```env
+API_KEY=replace-with-your-api-key
+ADMIN_API_KEY=replace-with-your-admin-api-key
 LEASE_DURATION_SECONDS=60
 INITIAL_BACKOFF_SECONDS=5
 BACKOFF_MULTIPLIER=3
@@ -127,7 +132,9 @@ $body = @{
     maxAttempts = 3
 } | ConvertTo-Json -Depth 5
 
-$job = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/jobs -Body $body -ContentType "application/json"
+$headers = @{ "X-API-Key" = "<your-api-key>" }
+
+$job = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/jobs -Headers $headers -Body $body -ContentType "application/json"
 $job
 ```
 
@@ -140,7 +147,7 @@ $claimBody = @{
     limit = 1
 } | ConvertTo-Json
 
-$claim = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/worker/claim -Body $claimBody -ContentType "application/json"
+$claim = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/worker/claim -Headers $headers -Body $claimBody -ContentType "application/json"
 $claim
 ```
 
@@ -150,13 +157,13 @@ Mark success:
 $successBody = @{ workerId = "smoke-worker" } | ConvertTo-Json
 $claimedJobId = ($claim.claimedJobs)[0].jobId
 
-Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/worker/jobs/$claimedJobId/success" -Body $successBody -ContentType "application/json"
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/worker/jobs/$claimedJobId/success" -Headers $headers -Body $successBody -ContentType "application/json"
 ```
 
 Inspect it:
 
 ```powershell
-Invoke-RestMethod -Method Get -Uri "http://127.0.0.1:8000/api/jobs/$claimedJobId"
+Invoke-RestMethod -Method Get -Uri "http://127.0.0.1:8000/api/jobs/$claimedJobId" -Headers $headers
 ```
 
 ## Demo Scripts

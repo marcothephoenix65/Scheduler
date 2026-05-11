@@ -36,6 +36,9 @@ The minimum required value is:
 DATABASE_URL=postgresql+psycopg://app:app@localhost:5433/scheduler
 ```
 
+Add `API_KEY` and `ADMIN_API_KEY` to `.env` if you want the secured API flow in
+Swagger UI and the runbook examples.
+
 4. Start PostgreSQL:
 
 ```powershell
@@ -76,6 +79,9 @@ python -m uvicorn app.main:app --reload
 ```
 
 Open `http://127.0.0.1:8000/docs` for the OpenAPI UI.
+
+If API keys are configured, supply `X-API-Key` for producer and worker calls
+and `X-Admin-Api-Key` for admin calls.
 
 ## Testing
 

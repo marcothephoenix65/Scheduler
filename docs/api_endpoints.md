@@ -5,6 +5,8 @@ For full request/response schemas, see `app/schemas/` and the running OpenAPI
 UI (`/docs`). JSON fields use camelCase aliases such as `queueName` and
 `workerId`.
 
+When `API_KEY` or `ADMIN_API_KEY` are configured, `/api/*` routes require the matching headers: `X-API-Key` for producer and worker routes, `X-Admin-Api-Key` for admin routes. `/health`, `/ready`, and `/metrics` remain public.
+
 ## Public Health and Metrics
 
 - `GET /health` - Basic health check, returns `{"status":"ok"}`.

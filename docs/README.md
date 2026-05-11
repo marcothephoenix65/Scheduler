@@ -2,6 +2,8 @@
 
 This folder contains the canonical documentation for the Scheduler project.
 
+When `API_KEY` or `ADMIN_API_KEY` are configured, `/api/*` routes require the matching headers: `X-API-Key` for producer and worker routes, `X-Admin-Api-Key` for admin routes. Health, readiness, and metrics stay public.
+
 ## Reading Order
 
 1. [Developer setup](development.md) - install dependencies, start PostgreSQL,

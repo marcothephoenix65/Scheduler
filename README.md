@@ -7,6 +7,14 @@ The project is focused on backend job reliability: durable enqueue, safe worker
 claiming, retry backoff, idempotency, dead-letter handling, and inspection APIs.
 It is not a cron parser, workflow engine, or admin dashboard.
 
+## Authentication
+
+When `API_KEY` or `ADMIN_API_KEY` are configured in `.env`, `/api/*` routes require headers.
+
+- Producer and worker routes use `X-API-Key`.
+- Admin routes use `X-Admin-Api-Key`.
+- `/health`, `/ready`, and `/metrics` remain public.
+
 ## Capabilities
 
 - At-least-once job delivery semantics
@@ -53,6 +61,10 @@ The minimum required value is:
 DATABASE_URL=postgresql+psycopg://app:app@localhost:5433/scheduler
 ```
 
+Add `API_KEY` and `ADMIN_API_KEY` if you want the API routes to require
+authentication locally. The Swagger UI and smoke tests below use the same
+headers.
+
 Optional retry and lease settings are documented in [docs/operations.md](docs/operations.md).
 
 4. Start PostgreSQL.
@@ -98,6 +110,8 @@ the public API from a second terminal.
 
 ```powershell
 $base = "http://127.0.0.1:8000"
+$apiKey = "<your-api-key>"
+$headers = @{ "X-API-Key" = $apiKey }
 
 Invoke-RestMethod "$base/health"
 Invoke-RestMethod "$base/ready"
@@ -111,7 +125,7 @@ $enqueueBody = @{
     maxAttempts = 3
 } | ConvertTo-Json -Depth 5
 
-$job = Invoke-RestMethod -Method Post -Uri "$base/api/jobs" -Body $enqueueBody -ContentType "application/json"
+$job = Invoke-RestMethod -Method Post -Uri "$base/api/jobs" -Headers $headers -Body $enqueueBody -ContentType "application/json"
 
 $claimBody = @{
     workerId = "smoke-worker"
@@ -119,16 +133,18 @@ $claimBody = @{
     limit = 1
 } | ConvertTo-Json -Depth 5
 
-$claim = Invoke-RestMethod -Method Post -Uri "$base/api/worker/claim" -Body $claimBody -ContentType "application/json"
+$claim = Invoke-RestMethod -Method Post -Uri "$base/api/worker/claim" -Headers $headers -Body $claimBody -ContentType "application/json"
 $claimedJob = $claim.claimedJobs[0]
 
 $successBody = @{
     workerId = "smoke-worker"
 } | ConvertTo-Json -Depth 5
 
-Invoke-RestMethod -Method Post -Uri "$base/api/worker/jobs/$($claimedJob.jobId)/success" -Body $successBody -ContentType "application/json"
-Invoke-RestMethod "$base/api/jobs/$($job.jobId)"
+Invoke-RestMethod -Method Post -Uri "$base/api/worker/jobs/$($claimedJob.jobId)/success" -Headers $headers -Body $successBody -ContentType "application/json"
+Invoke-RestMethod "$base/api/jobs/$($job.jobId)" -Headers $headers
 ```
+
+If you leave `API_KEY` unset in local development, omit the `-Headers` values.
 
 The canonical job inspection endpoint is `GET /api/jobs/{job_id}`.
 
@@ -237,6 +253,11 @@ Environment variables are loaded from `.env`.
 Required:
 
 - `DATABASE_URL`
+
+Optional API keys:
+
+- `API_KEY`
+- `ADMIN_API_KEY`
 
 Optional retry and lease settings:
 

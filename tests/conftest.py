@@ -9,6 +9,10 @@ os.environ.setdefault(
     "DATABASE_URL", "postgresql+psycopg://app:app@localhost:5433/scheduler_test"
 )
 
+# Set empty API keys so tests don't require auth headers
+os.environ["API_KEY"] = ""
+os.environ["ADMIN_API_KEY"] = ""
+
 hypothesis_settings.register_profile(
     "deterministic",
     deadline=None,

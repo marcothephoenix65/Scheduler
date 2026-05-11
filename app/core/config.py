@@ -11,6 +11,9 @@ class RetryPolicyConfig(BaseModel):
 class Settings(BaseSettings):
     database_url: str
     lease_duration_seconds: int = 60
+    # Optional API keys for simple deployment-level protection. If unset, auth is disabled
+    api_key: str | None = None
+    admin_api_key: str | None = None
     # Retry/backoff defaults (seconds)
     initial_backoff_seconds: int = 5
     backoff_multiplier: int = 3

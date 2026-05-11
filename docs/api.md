@@ -10,6 +10,17 @@ Interactive documentation is available when the app is running:
 JSON bodies use camelCase field aliases. The Pydantic schemas also allow
 snake_case internally, but client examples should use camelCase.
 
+## Authentication
+
+When configured, `/api/*` routes require API key headers:
+
+- Producer and worker routes use `X-API-Key`.
+- Admin routes use `X-Admin-Api-Key`.
+- `/health`, `/ready`, and `/metrics` remain public.
+
+Swagger UI does not inject these headers automatically, so include them in your
+requests when testing against a secured local environment.
+
 ## Health
 
 ### GET /health
