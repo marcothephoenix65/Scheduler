@@ -22,8 +22,8 @@ class Settings(BaseSettings):
     backoff_jitter_max_factor: float = 1.2
     retry_overrides_by_queue: dict[str, RetryPolicyConfig] = {}
     retry_overrides_by_job_type: dict[str, RetryPolicyConfig] = {}
-    # Optional: whitelist of allowed queue names. If provided, enqueue/claim requests
-    # with queue names outside this list are rejected. Prevents unbounded Prometheus cardinality.
+    # Reserved for future queue-name allowlisting.
+    # Current protection relies on queue-name validation and bounded label shape.
     allowed_queue_names: list[str] = []
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
