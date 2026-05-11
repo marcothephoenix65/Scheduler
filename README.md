@@ -23,6 +23,8 @@ It is not a cron parser, workflow engine, or admin dashboard.
 
 ## Quick Start
 
+Prerequisites: Python 3.10+ and Docker with Docker Compose.
+
 1. Create and activate a virtual environment.
 
 ```powershell

@@ -83,6 +83,10 @@ app = FastAPI(
         "name": "Job Scheduler Support",
         "url": "https://github.com/marcothephoenix65/Scheduler",
     },
+    license_info={
+        "name": "Unlicense",
+        "url": "https://unlicense.org",
+    },
 )
 
 
