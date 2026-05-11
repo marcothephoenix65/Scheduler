@@ -6,16 +6,22 @@ from typing import Any, Annotated, Literal, Optional
 from pydantic import BaseModel, Field, field_validator
 
 
+# Strict queue name pattern to prevent Prometheus metric cardinality explosion.
+# Only lowercase letters, numbers, hyphens, underscores. Max 64 chars.
+QUEUE_NAME_PATTERN = r"^[a-z0-9][a-z0-9_-]*$"
 SANE_IDENTIFIER_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
 
 QueueNameStr = Annotated[str, Field(
-    min_length=1, max_length=128, pattern=SANE_IDENTIFIER_PATTERN)]
+    min_length=1, max_length=64, pattern=QUEUE_NAME_PATTERN)]
 WorkerIdStr = Annotated[str, Field(
-    min_length=1, max_length=128, pattern=SANE_IDENTIFIER_PATTERN)]
+    min_length=1, max_length=128, pattern=SANE_IDENTIFIER_PATTERN,
+    description="Worker identifier (can use uppercase, dots, colons for flexibility).")]
 JobTypeStr = Annotated[str, Field(
-    min_length=1, max_length=128, pattern=SANE_IDENTIFIER_PATTERN)]
+    min_length=1, max_length=128, pattern=SANE_IDENTIFIER_PATTERN,
+    description="Job type identifier (can use uppercase, dots, colons).")]
 IdempotencyKeyStr = Annotated[str, Field(
-    min_length=1, max_length=255, pattern=SANE_IDENTIFIER_PATTERN)]
+    min_length=1, max_length=255, pattern=SANE_IDENTIFIER_PATTERN,
+    description="Idempotency key (can use uppercase, dots, colons).")]
 
 
 class EnqueueJobRequest(BaseModel):

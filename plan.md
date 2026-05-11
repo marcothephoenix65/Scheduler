@@ -74,31 +74,6 @@ Good enough for an internship tool behind a private network.
 ---
 
 
-## 6. Protect Prometheus metric cardinality
-
-Your metrics use labels like:
-
-```text
-queue_name
-status
-failure_type
-reason
-```
-
-
-
-`queue_name` comes from user input. In production, unbounded user-controlled metric labels can blow up Prometheus cardinality.
-
-Minimal fix:
-
-* validate queue names against a strict regex
-* optionally maintain an allowed queue list
-* avoid arbitrary error codes/messages as labels — you currently do not label by error message, which is good
-
-This is a quiet but real production-correctness issue.
-
----
-
 ## 7. Separate “admin requeue” safety from normal API access
 
 `POST /api/dlq/jobs/{job_id}/requeue` resets a dead-lettered job back to `AVAILABLE` and clears attempts/errors. 
