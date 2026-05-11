@@ -1,9 +1,21 @@
 """Request/response schemas for job scheduler API."""
 
 from datetime import datetime
-from typing import Any, Literal, Optional
+from typing import Any, Annotated, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+
+SANE_IDENTIFIER_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+
+QueueNameStr = Annotated[str, Field(
+    min_length=1, max_length=128, pattern=SANE_IDENTIFIER_PATTERN)]
+WorkerIdStr = Annotated[str, Field(
+    min_length=1, max_length=128, pattern=SANE_IDENTIFIER_PATTERN)]
+JobTypeStr = Annotated[str, Field(
+    min_length=1, max_length=128, pattern=SANE_IDENTIFIER_PATTERN)]
+IdempotencyKeyStr = Annotated[str, Field(
+    min_length=1, max_length=255, pattern=SANE_IDENTIFIER_PATTERN)]
 
 
 class EnqueueJobRequest(BaseModel):
@@ -12,18 +24,12 @@ class EnqueueJobRequest(BaseModel):
     All fields use camelCase aliases in JSON. Timestamps must be ISO 8601 UTC format.
     """
 
-    queue_name: str = Field(
-        ...,
-        min_length=1,
-        max_length=128,
-        alias="queueName",
+    queue_name: QueueNameStr = Field(
+        ..., alias="queueName",
         description="Name of the queue to enqueue job to. Used for worker filtering and routing.",
     )
-    job_type: str = Field(
-        ...,
-        min_length=1,
-        max_length=128,
-        alias="jobType",
+    job_type: JobTypeStr = Field(
+        ..., alias="jobType",
         description="Type/category of the job (e.g., 'send_email', 'process_image'). Used by workers to select handlers.",
     )
     payload: dict[str, Any] = Field(
@@ -47,9 +53,8 @@ class EnqueueJobRequest(BaseModel):
         alias="maxAttempts",
         description="Maximum retry attempts before dead-lettering. Must be >= 1.",
     )
-    idempotency_key: Optional[str] = Field(
+    idempotency_key: Optional[IdempotencyKeyStr] = Field(
         None,
-        max_length=255,
         alias="idempotencyKey",
         description="Optional idempotency key. If provided, duplicate requests with same key+payload are deduplicated.",
     )
@@ -76,7 +81,8 @@ class EnqueueJobRequest(BaseModel):
 class EnqueueJobResponse(BaseModel):
     """Response after enqueuing a job."""
 
-    job_id: str = Field(..., alias="jobId", description="Unique job identifier (UUID).")
+    job_id: str = Field(..., alias="jobId",
+                        description="Unique job identifier (UUID).")
     status: str = Field(
         ...,
         description=(
@@ -147,11 +153,13 @@ class ErrorResponse(BaseModel):
 class ClaimedJobInfo(BaseModel):
     """Details of a job claimed by a worker."""
 
-    job_id: str = Field(..., alias="jobId", description="Unique job identifier.")
+    job_id: str = Field(..., alias="jobId",
+                        description="Unique job identifier.")
     queue_name: str = Field(
         ..., alias="queueName", description="Queue name this job was enqueued to."
     )
-    job_type: str = Field(..., alias="jobType", description="Job type/category.")
+    job_type: str = Field(..., alias="jobType",
+                          description="Job type/category.")
     payload: dict[str, Any] = Field(
         ..., description="Job payload from original enqueue request."
     )
@@ -191,15 +199,13 @@ class ClaimedJobInfo(BaseModel):
 class WorkerClaimRequest(BaseModel):
     """Request to claim jobs for processing."""
 
-    worker_id: str = Field(
-        ...,
-        min_length=1,
-        max_length=128,
-        alias="workerId",
+    worker_id: WorkerIdStr = Field(
+        ..., alias="workerId",
         description="Unique identifier for this worker (e.g., hostname, pod ID).",
     )
-    queue_names: list[str] = Field(
+    queue_names: list[QueueNameStr] = Field(
         ...,
+        min_length=1,
         alias="queueNames",
         description="List of queue names to claim jobs from. Jobs claimed in order of priority.",
     )
@@ -220,6 +226,13 @@ class WorkerClaimRequest(BaseModel):
             }
         },
     }
+
+    @field_validator("queue_names")
+    @classmethod
+    def queue_names_must_be_unique(cls, queue_names: list[str]) -> list[str]:
+        if len(set(queue_names)) != len(queue_names):
+            raise ValueError("queueNames must not contain duplicates")
+        return queue_names
 
 
 class WorkerClaimResponse(BaseModel):
@@ -261,11 +274,8 @@ class WorkerClaimResponse(BaseModel):
 class HeartbeatRequest(BaseModel):
     """Request to extend a job lease (prove worker is still processing)."""
 
-    worker_id: str = Field(
-        ...,
-        min_length=1,
-        max_length=128,
-        alias="workerId",
+    worker_id: WorkerIdStr = Field(
+        ..., alias="workerId",
         description="Worker ID that claimed this job. Must match original claim.",
     )
     extend_by_seconds: int | None = Field(
@@ -310,11 +320,8 @@ class HeartbeatResponse(BaseModel):
 class SuccessRequest(BaseModel):
     """Request to report successful job completion."""
 
-    worker_id: str = Field(
-        ...,
-        min_length=1,
-        max_length=128,
-        alias="workerId",
+    worker_id: WorkerIdStr = Field(
+        ..., alias="workerId",
         description="Worker ID that processed this job.",
     )
 
@@ -354,11 +361,8 @@ class SuccessResponse(BaseModel):
 class FailureRequest(BaseModel):
     """Request to report job processing failure."""
 
-    worker_id: str = Field(
-        ...,
-        min_length=1,
-        max_length=128,
-        alias="workerId",
+    worker_id: WorkerIdStr = Field(
+        ..., alias="workerId",
         description="Worker ID that processed this job.",
     )
     failure_type: Literal["TRANSIENT", "PERMANENT"] = Field(
@@ -496,7 +500,8 @@ class JobExecutionHistoryDetail(BaseModel):
 class JobDetailResponse(BaseModel):
     """Detailed information about a specific job including attempt outcome history."""
 
-    job_id: str = Field(..., alias="jobId", description="Unique job identifier (UUID).")
+    job_id: str = Field(..., alias="jobId",
+                        description="Unique job identifier (UUID).")
     queue_name: str = Field(..., alias="queueName", description="Queue name.")
     job_type: str = Field(..., alias="jobType", description="Job type.")
     status: str = Field(..., description="Current job status.")
@@ -581,7 +586,8 @@ class JobDetailResponse(BaseModel):
 class JobSummary(BaseModel):
     """Compact job representation returned from the list endpoint."""
 
-    job_id: str = Field(..., alias="jobId", description="Unique job identifier.")
+    job_id: str = Field(..., alias="jobId",
+                        description="Unique job identifier.")
     queue_name: str = Field(..., alias="queueName", description="Queue name.")
     job_type: str = Field(..., alias="jobType", description="Job type.")
     status: str = Field(..., description="Current job status.")
@@ -624,7 +630,8 @@ class JobSummary(BaseModel):
 class DLQJobSummary(BaseModel):
     """Compact dead-lettered job representation returned from the DLQ endpoint."""
 
-    job_id: str = Field(..., alias="jobId", description="Unique job identifier.")
+    job_id: str = Field(..., alias="jobId",
+                        description="Unique job identifier.")
     queue_name: str = Field(..., alias="queueName", description="Queue name.")
     job_type: str = Field(..., alias="jobType", description="Job type.")
     attempt_count: int = Field(

@@ -94,9 +94,16 @@ def enqueue_job(
     """
 
     started_at = perf_counter()
-    request_hash = compute_request_hash(req.payload)
     now = datetime.now(timezone.utc)
     run_at = req.run_at or now
+    request_hash = compute_request_hash(
+        req.payload,
+        queue_name=req.queue_name,
+        job_type=req.job_type,
+        run_at=req.run_at,
+        priority=req.priority,
+        max_attempts=req.max_attempts,
+    )
     status_val = JobStatus.AVAILABLE if run_at <= now else JobStatus.PENDING
 
     if req.idempotency_key:

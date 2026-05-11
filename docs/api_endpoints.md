@@ -8,6 +8,8 @@ UI (`/docs`). JSON fields use camelCase aliases such as `queueName` and
 ## Public Health and Metrics
 
 - `GET /health` - Basic health check, returns `{"status":"ok"}`.
+- `GET /ready` - Readiness check that verifies PostgreSQL is reachable with a
+  lightweight `SELECT 1` query.
 - `GET /metrics` - Prometheus exposition format. This endpoint is intentionally
   excluded from the OpenAPI schema.
 

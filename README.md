@@ -71,18 +71,23 @@ python -m alembic upgrade head
 python -m uvicorn app.main:app --reload
 ```
 
-7. Open the local docs and health check.
+7. Open the local docs and health/readiness checks.
 
 ```text
 http://localhost:8000/docs
 http://localhost:8000/health
+http://localhost:8000/ready
 ```
 
-Expected health response:
+Expected responses:
 
 ```json
 {"status":"ok"}
 ```
+
+The `/health` endpoint reports process liveness. The `/ready` endpoint runs a
+lightweight database query and only returns `{"status":"ok"}` when PostgreSQL
+is reachable.
 
 ## Clean-Machine Smoke Test
 
@@ -93,6 +98,7 @@ the public API from a second terminal.
 $base = "http://127.0.0.1:8000"
 
 Invoke-RestMethod "$base/health"
+Invoke-RestMethod "$base/ready"
 (Invoke-WebRequest "$base/docs").StatusCode
 (Invoke-WebRequest "$base/metrics").StatusCode
 

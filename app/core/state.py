@@ -59,6 +59,9 @@ def transition_job_state(
 
     This function intentionally keeps behavior minimal; callers and endpoints
     implement richer semantics (retry schedule, heartbeat rules, etc.).
+
+    The helper only flushes its changes. Callers own the transaction and must
+    commit once they have finished any related writes.
     """
     if not isinstance(job_id, uuid.UUID):
         raise TypeError("job_id must be a UUID")
@@ -138,6 +141,5 @@ def transition_job_state(
 
     session.add(job)
     session.flush()
-    session.commit()
 
     return job

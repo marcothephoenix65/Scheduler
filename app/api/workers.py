@@ -202,6 +202,7 @@ def claim_jobs(
             # Skip it silently (FOR UPDATE SKIP LOCKED should minimize this)
             continue
 
+    db.commit()
     refresh_queue_metrics_for_jobs(db, touched_queues)
     CLAIM_LATENCY_SECONDS.observe(perf_counter() - started_at)
 
@@ -425,7 +426,8 @@ def success_job(
             status_code=status.HTTP_409_CONFLICT, detail="not lease owner"
         )
     except InvalidTransition as e:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=str(e))
 
     # update latest execution history
     eh = (
@@ -438,7 +440,8 @@ def success_job(
         eh.finished_at = now
         eh.result_status = "SUCCEEDED"
         db.add(eh)
-        db.commit()
+
+    db.commit()
 
     JOBS_SUCCEEDED_TOTAL.labels(queue_name=job.queue_name).inc()
     END_TO_END_LATENCY_SECONDS.labels(outcome="succeeded").observe(
@@ -583,7 +586,8 @@ def failure_job(
             eh.error_code = req.error_code
             eh.error_message = req.error_message
             db.add(eh)
-            db.commit()
+
+        db.commit()
 
         JOBS_FAILED_TOTAL.labels(
             queue_name=job.queue_name, failure_type=failure_type
@@ -642,7 +646,8 @@ def failure_job(
 
     db.commit()
 
-    JOBS_FAILED_TOTAL.labels(queue_name=job.queue_name, failure_type=failure_type).inc()
+    JOBS_FAILED_TOTAL.labels(queue_name=job.queue_name,
+                             failure_type=failure_type).inc()
     JOBS_RETRIED_TOTAL.labels(queue_name=job.queue_name).inc()
     refresh_queue_metrics(db, job.queue_name)
 

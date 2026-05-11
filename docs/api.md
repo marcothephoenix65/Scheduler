@@ -16,11 +16,19 @@ snake_case internally, but client examples should use camelCase.
 
 Returns service health.
 
+### GET /ready
+
+Returns service readiness after verifying the database is reachable.
+
 Response:
 
 ```json
 {"status":"ok"}
 ```
+
+`/health` reports process liveness. `/ready` performs a lightweight
+`SELECT 1` against PostgreSQL and is the endpoint that load balancers or
+orchestrators should use for scheduler traffic readiness.
 
 ## Observability
 

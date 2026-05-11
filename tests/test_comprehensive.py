@@ -210,16 +210,19 @@ class TestStateTransitions:
     def test_determine_initial_status_immediate_job(self):
         """Immediate job (run_at <= now) should start as AVAILABLE."""
         past = FIXED_NOW - timedelta(minutes=5)
-        assert determine_initial_status(past, now=FIXED_NOW) == JobStatus.AVAILABLE
+        assert determine_initial_status(
+            past, now=FIXED_NOW) == JobStatus.AVAILABLE
 
     def test_determine_initial_status_future_job(self):
         """Future job (run_at > now) should start as PENDING."""
         future = FIXED_NOW + timedelta(minutes=5)
-        assert determine_initial_status(future, now=FIXED_NOW) == JobStatus.PENDING
+        assert determine_initial_status(
+            future, now=FIXED_NOW) == JobStatus.PENDING
 
     def test_determine_initial_status_now(self):
         """Job scheduled for now should be AVAILABLE."""
-        assert determine_initial_status(FIXED_NOW, now=FIXED_NOW) == JobStatus.AVAILABLE
+        assert determine_initial_status(
+            FIXED_NOW, now=FIXED_NOW) == JobStatus.AVAILABLE
 
     def test_transition_to_leased_increments_attempt_count(self, db_session):
         """Leasing a job should increment attempt_count."""
@@ -729,6 +732,7 @@ class TestRaceConditions:
                     lease_expires_at=datetime.now(timezone.utc)
                     + timedelta(minutes=5),
                 )
+                session.commit()
                 with lock:
                     results[worker_id] = job_updated.lease_owner
             except Exception as e:
@@ -817,7 +821,8 @@ class TestLeaseExpirationAndRecovery:
             db_session,
             status=JobStatus.LEASED,
             lease_owner="worker-1",
-            lease_expires_at=datetime.now(timezone.utc) - timedelta(seconds=10),
+            lease_expires_at=datetime.now(
+                timezone.utc) - timedelta(seconds=10),
         )
 
         # Lease expires and worker-2 reclaims it

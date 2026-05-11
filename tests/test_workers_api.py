@@ -43,6 +43,7 @@ def lease_job(db_session, job: Job, worker_id: str, expires_in_seconds: int = 60
         lease_expires_at=datetime.now(
             timezone.utc) + timedelta(seconds=expires_in_seconds),
     )
+    db_session.commit()
 
 
 def test_worker_claims_available_jobs_in_priority_order_and_records_history(
@@ -142,6 +143,15 @@ def test_worker_claim_honors_limit_and_queue_filter(db_session):
     body = response.json()
     assert body["totalClaimed"] == 1
     assert body["claimedJobs"][0]["jobId"] == str(first.job_id)
+
+
+def test_worker_claim_rejects_empty_queue_list():
+    response = client.post(
+        "/api/worker/claim",
+        json={"workerId": "worker-2", "queueNames": [], "limit": 1},
+    )
+
+    assert response.status_code == 422
 
 
 def test_worker_claim_reclaims_expired_lease(db_session):
@@ -298,6 +308,7 @@ def test_worker_heartbeat_extends_lease_without_shortening_it(db_session):
         lease_owner="worker-heartbeat",
         lease_expires_at=original_expiry,
     )
+    db_session.commit()
 
     response = client.post(
         f"/api/worker/jobs/{job.job_id}/heartbeat",
@@ -334,6 +345,7 @@ def test_worker_heartbeat_rejects_non_owner(db_session):
         lease_owner="worker-a",
         lease_expires_at=datetime.now(timezone.utc) + timedelta(minutes=1),
     )
+    db_session.commit()
 
     response = client.post(
         f"/api/worker/jobs/{job.job_id}/heartbeat",
@@ -359,6 +371,7 @@ def test_worker_heartbeat_rejects_expired_lease(db_session):
         lease_owner="worker-expired",
         lease_expires_at=datetime.now(timezone.utc) - timedelta(seconds=10),
     )
+    db_session.commit()
 
     response = client.post(
         f"/api/worker/jobs/{job.job_id}/heartbeat",

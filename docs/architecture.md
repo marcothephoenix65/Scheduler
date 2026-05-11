@@ -11,7 +11,7 @@ acknowledge success or failure.
 
 ## Core Components
 
-- `app.main`: FastAPI app wiring and health check.
+- `app.main`: FastAPI app wiring plus health and readiness checks.
 - `app.api.jobs`: enqueue route definitions.
 - `app.api.workers`: claim, heartbeat, success, and failure routes.
 - `app.api.admin`: job detail, job list, DLQ list, queue metrics, and DLQ requeue.

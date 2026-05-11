@@ -189,7 +189,15 @@ def test_integrity_error_with_idempotency_returns_existing(monkeypatch, db_sessi
     existing.job_id = uuid.uuid4()
     existing.status = JobStatus.AVAILABLE
     existing.run_at = datetime.now(timezone.utc)
-    existing.request_hash = compute_request_hash(payload)
+    # The API computes the hash using the canonical enqueue request fields
+    existing.request_hash = compute_request_hash(
+        payload,
+        queue_name="payments",
+        job_type="charge",
+        run_at=None,
+        priority=0,
+        max_attempts=3,
+    )
 
     class FakeQuery:
         def filter_by(self, **kwargs):

@@ -13,7 +13,11 @@ Then open:
 
 - `http://127.0.0.1:8000/docs`
 - `http://127.0.0.1:8000/health`
+- `http://127.0.0.1:8000/ready`
 - `http://127.0.0.1:8000/metrics`
+
+Use `/health` for process liveness checks and `/ready` for scheduler traffic
+checks that confirm PostgreSQL is reachable.
 
 ## Environment
 

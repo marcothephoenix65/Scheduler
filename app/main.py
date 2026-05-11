@@ -1,5 +1,7 @@
 from fastapi import FastAPI
+from sqlalchemy import text
 
+from app.db import SessionLocal
 from app.api.jobs import router as jobs_router
 from app.api.workers import router as workers_router
 from app.api.admin import router as admin_router
@@ -40,7 +42,7 @@ Validation errors use FastAPI's standard `422` response shape. State, ownership,
 openapi_tags = [
     {
         "name": "Health",
-        "description": "Process-level checks for load balancers and local smoke tests.",
+        "description": "Process-level and database readiness checks for load balancers and local smoke tests.",
     },
     {
         "name": "Producer API",
@@ -97,6 +99,25 @@ def health() -> dict[str, str]:
 
     Returns OK if the API process is running.
     """
+    return {"status": "ok"}
+
+
+@app.get(
+    "/ready",
+    tags=["Health"],
+    summary="Readiness check",
+    description="Returns the readiness status after verifying the database is reachable.",
+    response_description="Service readiness indicator",
+)
+def ready() -> dict[str, str]:
+    """
+    Readiness check for scheduler traffic.
+
+    Returns OK only after a lightweight PostgreSQL query succeeds.
+    """
+    with SessionLocal() as session:
+        session.execute(text("SELECT 1"))
+
     return {"status": "ok"}
 
 

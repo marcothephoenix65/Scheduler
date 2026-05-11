@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 import uuid
 
 import pytest
+from app.db import SessionLocal
 
 from app.core.state import (
     InvalidTransition,
@@ -254,6 +255,35 @@ def test_transition_to_retry_wait_records_error_fields(db_session):
     assert updated.lease_expires_at is None
     assert updated.last_error_code == "TRANSIENT"
     assert updated.last_error_message == "temporary failure"
+
+
+def test_transition_job_state_can_defer_commit_for_callers(db_session):
+    job = persist_job(db_session)
+
+    transition_job_state(
+        db_session,
+        job.job_id,
+        JobStatus.LEASED,
+        expected_state=JobStatus.AVAILABLE,
+        lease_owner="worker-1",
+        lease_expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
+    )
+
+    with SessionLocal() as other_session:
+        fresh_job = other_session.get(Job, job.job_id)
+
+    assert fresh_job is not None
+    assert fresh_job.status == JobStatus.AVAILABLE
+    assert fresh_job.attempt_count == 0
+
+    db_session.commit()
+
+    with SessionLocal() as other_session:
+        committed_job = other_session.get(Job, job.job_id)
+
+    assert committed_job is not None
+    assert committed_job.status == JobStatus.LEASED
+    assert committed_job.attempt_count == 1
 
 
 class TestDetermineInitialStatus:

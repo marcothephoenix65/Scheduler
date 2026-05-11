@@ -1,525 +1,225 @@
-This plan tracks how to prove the system's invariants, not just run random tests.
----
+## Verdict
 
-# Correctness validation plan
+If you want **production correctness** while keeping the same feature set, then your current “freeze code, only package/story” plan is **too early**.
 
-## 1. Define the invariants explicitly
+Not because you need more features. You don’t.
 
-Before tests, write the invariants. Otherwise you are testing behavior without knowing what "correct" means.
-
-Use these as your core invariants:
+But because “usable tool in an internship” means it should survive:
 
 ```text
-1. A job is claimable only if:
-   - status in AVAILABLE/PENDING/RETRY_WAIT and run_at <= now
-   - OR status == LEASED and lease_expires_at < now
-
-2. Claiming a job atomically transitions it to LEASED.
-
-3. Claiming increments attempt_count exactly once.
-
-4. A leased job must have:
-   - lease_owner != null
-   - lease_expires_at != null
-
-5. A worker can heartbeat/success/failure only if:
-   - status == LEASED
-   - lease_owner == worker_id
-   - lease_expires_at >= now
-
-6. Success transitions:
-   LEASED -> SUCCEEDED
-   and clears lease fields.
-
-7. Transient failure transitions:
-   LEASED -> RETRY_WAIT
-   and clears lease fields.
-
-8. Permanent failure or max attempts transitions:
-   LEASED -> DEAD_LETTERED
-   and clears lease fields.
-
-9. Expired leased jobs can be reclaimed by another worker.
-
-10. A stale worker cannot ack after another worker reclaims the job.
-
-11. Idempotency:
-   same key + same payload => same job / deduplicated
-   same key + different payload => conflict
-
-12. No two workers should successfully claim the same active lease.
+real users
+real workers
+dirty inputs
+unexpected crashes
+deployment restarts
+operator mistakes
+basic abuse
+database contention
 ```
 
-These are the claims you need to prove.
+Your current repo is strong as an interview project. For “internship-usable internal tool,” I would do a **small hardening pass**, not a feature expansion.
 
 ---
 
-## 2. Run static/basic checks first
+# The right target
 
-Run these before system tests:
+Do **not** aim for:
 
-```bash
-python -m pytest
+> “production-grade queueing platform.”
+
+Aim for:
+
+> “A small but defensible internal durable job queue suitable for controlled use by a team, with clear operational limits.”
+
+That is realistic.
+
+---
+
+# Must-fix / should-harden before calling it internship-usable
+
+## 1. Add authentication or deployment-level protection
+
+Right now, the API surface includes producer, worker, admin, DLQ requeue, and metrics routes. `app/main.py` directly exposes these routers. 
+
+For a real internship/internal tool, unauthenticated endpoints are a correctness risk, not just a security risk.
+
+Why? Because anyone who can hit the service can:
+
+* enqueue arbitrary jobs
+* claim jobs
+* mark jobs succeeded
+* mark jobs failed
+* requeue DLQ jobs
+* inspect payloads
+* scrape metrics
+
+Minimal fix:
+
+```text
+Require an API key header for all /api routes.
+Optionally leave /health public.
+Optionally protect /metrics separately.
 ```
 
-Then:
+This is not a “feature.” This is making the existing API safely usable.
 
-```bash
-python -m pytest --cov=app --cov-report=term-missing
+A simple internal version:
+
+```http
+X-API-Key: <secret>
 ```
 
-Then run the configured lint check:
+Good enough for an internship tool behind a private network.
 
-```bash
+---
+
+
+## 6. Protect Prometheus metric cardinality
+
+Your metrics use labels like:
+
+```text
+queue_name
+status
+failure_type
+reason
+```
+
+
+
+`queue_name` comes from user input. In production, unbounded user-controlled metric labels can blow up Prometheus cardinality.
+
+Minimal fix:
+
+* validate queue names against a strict regex
+* optionally maintain an allowed queue list
+* avoid arbitrary error codes/messages as labels — you currently do not label by error message, which is good
+
+This is a quiet but real production-correctness issue.
+
+---
+
+## 7. Separate “admin requeue” safety from normal API access
+
+`POST /api/dlq/jobs/{job_id}/requeue` resets a dead-lettered job back to `AVAILABLE` and clears attempts/errors. 
+
+That endpoint is operationally powerful. In a usable internal tool, requeue should require either:
+
+```text
+admin API key
+```
+
+or at minimum:
+
+```text
+same API key but clearly documented as operator-only
+```
+
+If you add only one API key, fine. But in your story, say:
+
+> “Admin endpoints are protected and intended for operators.”
+
+---
+
+## 8. Make startup/deployment deterministic
+
+Your dependencies are unpinned. 
+
+For a class/interview repo, okay. For an internship-usable tool, pin versions or use a lockfile.
+
+Minimum:
+
+```text
+requirements.txt with pinned major/minor versions
+requirements-dev.txt pinned too
+```
+
+This avoids “worked yesterday, broke today” due to FastAPI/Pydantic/SQLAlchemy changes.
+
+---
+
+## 9. Add CI if not already present
+
+I searched for CI/workflow-related files and did not see indexed evidence of a GitHub Actions workflow. Your README says run `pytest` and `ruff`, and the dev requirements include pytest, coverage, Hypothesis, httpx, and ruff. 
+
+For internship-usable, add CI that runs:
+
+```text
 ruff check .
+pytest
 ```
 
-If a type checker is added later, run it here. Do not add new tooling just to
-finish this validation pass; tests and demos matter more.
+with a Postgres service container.
+
+This is not a feature. It is a correctness gate.
 
 ---
 
-## 3. Add targeted tests for the two recent changes
+# What I would **not** add
 
-These are mandatory because you just changed correctness behavior.
+Do not add these unless specifically required:
 
-### Test A: expired lease cannot success-ack
+| Temptation               | Verdict                   |
+| ------------------------ | ------------------------- |
+| Web dashboard            | no                        |
+| Cron expressions         | no                        |
+| Kafka/Redis              | no                        |
+| Kubernetes manifests     | no                        |
+| distributed tracing      | no                        |
+| async SQLAlchemy rewrite | no                        |
+| worker SDK               | probably no               |
+| sweeper service          | maybe, but not necessary  |
+| multi-tenant fairness    | no                        |
+| exactly-once             | impossible / wrong target |
 
-Scenario:
-
-```text
-job is LEASED by worker-1
-lease_expires_at is in the past
-worker-1 calls success
-expect 409 lease expired
-job remains LEASED
-```
-
-This catches the exact bug you fixed.
-
-### Test B: expired lease cannot failure-ack
-
-Scenario:
-
-```text
-job is LEASED by worker-1
-lease_expires_at is in the past
-worker-1 calls failure
-expect 409 lease expired
-job remains LEASED
-```
-
-### Test C: valid lease can still success-ack
-
-You need the positive case too:
-
-```text
-job is LEASED by worker-1
-lease_expires_at is in the future
-worker-1 calls success
-expect SUCCEEDED
-```
-
-### Test D: valid lease can still failure-ack
-
-```text
-job is LEASED by worker-1
-lease_expires_at is in the future
-worker-1 calls failure
-expect RETRY_WAIT or DEAD_LETTERED depending on failure type/max attempts
-```
-
-Why this matters: a fix that blocks expired leases could accidentally break valid acks.
+A sweeper is debatable, but your lazy recovery model is coherent. The docs already say expired leases are reclaimed during claim calls.  That is acceptable for a small internal tool as long as documented.
 
 ---
 
-## 4. Run full lifecycle integration tests
+# The smallest hardening plan
 
-You need a test/demo for each real lifecycle:
-
-### Happy path
+If you want the minimum serious pass, do this:
 
 ```text
-enqueue -> claim -> success -> inspect
+1. Add API key auth for /api and /metrics.
+2. Add /ready DB readiness check.
+3. Move transaction commit ownership out of transition_job_state.
+4. Expand idempotency hash beyond payload-only.
+5. Tighten request validation, especially queueNames.
+6. Pin dependencies.
+7. Add GitHub Actions CI with Postgres + ruff + pytest.
 ```
 
-Expected:
+That is enough to say:
 
-```text
-AVAILABLE/PENDING -> LEASED -> SUCCEEDED
-attempt_count == 1
-lease_owner == null
-lease_expires_at == null
-completed_at != null
-history has succeeded attempt
-```
-
-### Scheduled job path
-
-```text
-enqueue with future run_at -> claim before run_at -> no job
-wait/force run_at <= now -> claim -> success
-```
-
-Expected:
-
-```text
-not claimable before run_at
-claimable after run_at
-```
-
-### Retry path
-
-```text
-enqueue -> claim -> transient failure -> RETRY_WAIT -> claim before nextRunAt -> no job -> claim after nextRunAt -> success
-```
-
-Expected:
-
-```text
-run_at updated to retry time
-attempt_count increments on second claim
-lease fields cleared during RETRY_WAIT
-```
-
-### DLQ path
-
-```text
-enqueue max_attempts=1 -> claim -> transient failure -> DEAD_LETTERED
-```
-
-or:
-
-```text
-enqueue -> claim -> permanent failure -> DEAD_LETTERED
-```
-
-Expected:
-
-```text
-status == DEAD_LETTERED
-dlq_reason exists
-completed_at exists
-lease fields cleared
-```
-
-### DLQ requeue path
-
-```text
-dead-letter job -> requeue -> claim -> success/failure
-```
-
-Expected:
-
-```text
-DEAD_LETTERED -> AVAILABLE
-attempt_count reset to 0 (grants full retry budget again)
-dlq_reason cleared
-lease fields cleared
-completion time cleared
-last error fields cleared
-```
-
-**Decision**: Requeue resets `attemptCount` to 0, giving the job a fresh retry budget. This allows operators to fix underlying issues and retry exhausted jobs.
+> “I hardened it from a demo project into a small internal service.”
 
 ---
 
-## 5. Run worker crash/recovery tests
+# The brutal distinction
 
-This is the most important correctness category for your project.
+Right now:
 
-### Crash before ack
+> **Excellent interview project.**
 
-```text
-worker-1 claims job
-worker-1 dies
-lease expires
-worker-2 claims job
-worker-2 succeeds
-```
+After the hardening pass above:
 
-Expected:
+> **Credible internal tool.**
 
-```text
-attempt_count == 2
-lease_owner changes from worker-1 to worker-2
-final status == SUCCEEDED
-```
+Still not:
 
-### Stale worker after reclaim
+> **Production platform.**
 
-```text
-worker-1 claims job
-lease expires
-worker-2 reclaims job
-worker-1 tries success
-expect 409 not lease owner
-worker-2 succeeds
-```
-
-This proves the stale-worker story.
-
-### Late ack before reclaim
-
-This is the subtle one:
-
-```text
-worker-1 claims job
-lease expires
-no one has reclaimed yet
-worker-1 tries success
-expect 409 lease expired
-```
-
-This is now part of your core guarantee.
+And that is fine. Internships do not require you to build Temporal. They require you to show you know where the bodies are buried.
 
 ---
 
-## 6. Run concurrency tests
+# What to say in interviews
 
-This is where project correctness actually earns credibility.
+After hardening, your story becomes much stronger:
 
-### Same job race
+> “The initial version proved the reliability mechanics: durable enqueue, row-lock worker claims, leases, retries, DLQ, and stale-worker rejection. Then I did a production-correctness pass: protected the API, added DB readiness checks, tightened idempotency semantics, cleaned up transaction boundaries, pinned dependencies, and added CI against real Postgres.”
 
-```text
-create 1 AVAILABLE job
-start 10 workers claiming from same queue
-assert only 1 worker gets it
-```
+That is a very strong Big Tech internship project narrative.
 
-Expected:
-
-```text
-exactly one claim
-job status == LEASED
-attempt_count == 1
-```
-
-### Many jobs, many workers
-
-```text
-create 100 AVAILABLE jobs
-start 10 workers
-each loops claim -> success
-```
-
-Expected:
-
-```text
-100 jobs SUCCEEDED
-0 jobs stuck LEASED
-no duplicate successful completion
-attempt_count == 1 for each unless intentionally retried
-```
-
-### Mixed retries
-
-```text
-create 100 jobs
-workers randomly succeed/fail transiently
-eventually all either SUCCEEDED or DEAD_LETTERED
-```
-
-Expected:
-
-```text
-no impossible state
-attempt_count <= max_attempts
-no job stays LEASED forever unless lease has not expired
-```
-
----
-
-## 7. Validate idempotency
-
-This is another core claim.
-
-Test these:
-
-```text
-same queue + same idempotency key + same payload
-=> deduplicated response, same job_id
-```
-
-```text
-same queue + same idempotency key + different payload
-=> 409 conflict
-```
-
-```text
-different queue + same idempotency key
-=> allowed, if your uniqueness is queue-scoped
-```
-
-Your DB model appears to use a unique index on `(queue_name, idempotency_key)`, so queue-scoped idempotency is the honest claim. 
-
----
-
-## 8. Validate DB constraints and impossible states
-
-Try to create invalid states directly at DB/model level where practical.
-
-Examples:
-
-```text
-status == LEASED but lease_owner is null
-```
-
-Expected:
-
-```text
-DB rejects it
-```
-
-Your model has a check constraint requiring lease fields when status is `LEASED`.  Good. Test that it actually fires in your DB.
-
-Also verify:
-
-```text
-attempt_count >= 0
-max_attempts >= 1
-```
-
-Those are also DB constraints in the model. 
-
----
-
-## 9. Validate metrics do not lie
-
-You do not need perfect Prometheus coverage, but do basic sanity.
-
-Run a demo and check `/metrics` after:
-
-```text
-enqueue 3 jobs
-claim 3
-success 1
-transient fail 1
-permanent fail 1
-```
-
-Verify counters roughly show:
-
-```text
-jobs_claimed_total += 3
-jobs_succeeded_total += 1
-jobs_failed_total += 2
-jobs_retried_total += 1
-jobs_dead_lettered_total += 1
-```
-
-Do not obsess over every metric. Just prove they are wired.
-
----
-
-## 10. Do a clean-machine smoke test
-
-This is non-negotiable.
-
-From a fresh clone or clean local directory:
-
-```bash
-docker compose up -d
-python -m alembic upgrade head
-python -m uvicorn app.main:app --reload
-```
-
-Then verify:
-
-```text
-GET /health
-GET /docs
-GET /metrics
-POST /api/jobs
-POST /api/worker/claim
-POST /api/worker/jobs/{job_id}/success
-GET /api/jobs/{job_id}
-```
-
-The key test is:
-
-> Can a stranger follow the README and run it without you explaining anything?
-
-If no, the project is not packaged.
-
----
-
-# Demo scripts
-
-## 1. `scripts/demo_lifecycle.py`
-
-Proves:
-
-```text
-enqueue -> claim -> success
-enqueue -> claim -> transient failure -> retry -> success
-enqueue -> claim -> permanent failure -> DLQ
-```
-
-## 2. `scripts/demo_crash_recovery.py`
-
-Proves:
-
-```text
-worker claims
-worker crashes
-lease expires
-new worker reclaims
-old worker ack rejected
-new worker succeeds
-```
-
-## 3. `scripts/demo_concurrent_workers.py`
-
-Proves:
-
-```text
-many workers
-many jobs
-no double-claim
-all jobs terminal
-```
-
-These scripts prove the whole system behavior across the public API.
-
----
-
-# Final checklist before freezing
-
-Your project is "fully validated" when this is true:
-
-```text
-[ ] Full pytest suite passes
-[ ] Expired success ack rejected
-[ ] Expired failure ack rejected
-[ ] Valid success/failure still works
-[ ] Same-job worker race passes
-[ ] Many-worker/many-job test passes
-[ ] Crash recovery demo works
-[ ] Stale worker after reclaim is rejected
-[ ] Retry lifecycle works
-[ ] DLQ lifecycle works
-[ ] Idempotency same-payload dedupe works
-[ ] Idempotency different-payload conflict works
-[ ] Metrics endpoint reflects basic counters
-[ ] README commands work from clean checkout
-[ ] Swagger docs match actual behavior
-[ ] Resume bullets are written
-[ ] You can explain tradeoffs in 90 seconds
-```
-
-## Blunt priority
-
-Do this order:
-
-```text
-1. Keep the targeted expired-lease and valid-lease tests green.
-2. Run full pytest.
-3. Run the lifecycle, crash-recovery, and concurrent-worker demos.
-4. Verify README clean-machine commands on a fresh database volume.
-5. Keep Swagger docs, README, and `docs/` references in sync with code.
-6. Freeze project.
-7. Move to DSA.
-```
-
-That is the path to "system correctness" without falling back into feature creep.
+The key is that you are not adding random features. You are closing correctness holes.

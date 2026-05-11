@@ -21,6 +21,7 @@ This folder contains the canonical documentation for the Scheduler project.
 ## Local Links
 
 - Health check: `GET /health`
+- Readiness check: `GET /ready`
 - Prometheus metrics: `GET /metrics`
 - OpenAPI UI: `http://127.0.0.1:8000/docs`
 - ReDoc UI: `http://127.0.0.1:8000/redoc`
