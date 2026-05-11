@@ -17,20 +17,15 @@ Idempotency keys are scoped by queue:
 (queueName, idempotencyKey)
 ```
 
-The stored request hash is computed from the JSON `payload` object using a
-canonical JSON representation. Key order does not affect the hash.
+The stored request hash is computed from the semantic enqueue request: `queueName`, `jobType`, `payload`, `runAt`, `priority`, and `maxAttempts`. JSON key order inside `payload` does not affect the hash.
 
 Current outcomes:
 
-- Same `queueName`, same `idempotencyKey`, same payload hash: return the
-  existing job with `deduplicated=true`.
-- Same `queueName`, same `idempotencyKey`, different payload hash: return
-  `409 Conflict`.
+- Same `queueName`, same `idempotencyKey`, same semantic request hash: return the existing job with `deduplicated=true`.
+- Same `queueName`, same `idempotencyKey`, different semantic request hash: return `409 Conflict`.
 - No matching idempotency key: create a new job.
 
-Because the current hash is based only on `payload`, producers should choose
-idempotency keys that identify one logical job submission. Do not reuse a key
-for a different job type, payload shape, or scheduling intent.
+Producers should choose idempotency keys that identify one logical job submission. Do not reuse a key for a different job type, payload shape, or scheduling intent.
 
 The duplicate response returns the original job identity, status, and `runAt`
 value. A conflicting submission returns `errorCode=IDEMPOTENCY_CONFLICT`.

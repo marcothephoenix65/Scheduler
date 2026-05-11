@@ -16,6 +16,44 @@ class DemoError(RuntimeError):
     """Raised when a demo invariant fails."""
 
 
+def _maybe_load_env_file() -> None:
+    """Load a simple `.env` file from the repo root or CWD into os.environ.
+
+    This is intentionally tiny: it parses KEY=VALUE lines, ignores comments,
+    and does not overwrite already-set environment variables.
+    """
+    candidates = [
+        os.path.join(os.getcwd(), ".env"),
+        os.path.join(os.path.dirname(__file__), "..", ".env"),
+    ]
+
+    for path in candidates:
+        try:
+            full = os.path.abspath(path)
+            if not os.path.exists(full):
+                continue
+            with open(full, "r", encoding="utf-8") as fh:
+                for line in fh:
+                    line = line.strip()
+                    if not line or line.startswith("#"):
+                        continue
+                    if "=" not in line:
+                        continue
+                    k, v = line.split("=", 1)
+                    k = k.strip()
+                    v = v.strip().strip('"').strip("'")
+                    if k and k not in os.environ:
+                        os.environ[k] = v
+            return
+        except Exception:
+            # Best-effort only; don't fail demos for unreadable files
+            return
+
+
+# Try to load .env so demos work when run directly from repo root.
+_maybe_load_env_file()
+
+
 def parse_args(description: str) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument(
@@ -44,8 +82,20 @@ def request_json(
     headers = {"Accept": "application/json"}
     if body is not None:
         headers["Content-Type"] = "application/json"
+    # Optional API/admin key headers for local secured environments
+    # Support both scheduler-specific and generic env var names
+    api_key = os.environ.get("SCHEDULER_API_KEY") or os.environ.get("API_KEY")
+    admin_key = (
+        os.environ.get("SCHEDULER_ADMIN_API_KEY") or os.environ.get(
+            "ADMIN_API_KEY")
+    )
+    if api_key:
+        headers["X-API-Key"] = api_key
+    if admin_key:
+        headers["X-Admin-Api-Key"] = admin_key
 
-    http_request = request.Request(url, data=payload, headers=headers, method=method)
+    http_request = request.Request(
+        url, data=payload, headers=headers, method=method)
 
     try:
         with request.urlopen(http_request, timeout=15) as response:
@@ -55,7 +105,8 @@ def request_json(
         status_code = exc.code
         raw_body = exc.read()
     except error.URLError as exc:
-        raise DemoError(f"{method} {path} could not connect to {url}: {exc}") from exc
+        raise DemoError(
+            f"{method} {path} could not connect to {url}: {exc}") from exc
 
     parsed_body = _parse_body(raw_body)
     if status_code not in expected_statuses:

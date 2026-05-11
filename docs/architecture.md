@@ -20,7 +20,7 @@ When configured, the `/api/*` routes require API key headers: `X-API-Key` for pr
 - `app.api.metrics`: Prometheus metrics endpoint.
 - `app.core.state`: shared state transition and lease ownership checks.
 - `app.core.retry`: retry policy resolution and jittered backoff.
-- `app.core.idempotency`: canonical JSON payload hashing.
+-- `app.core.idempotency`: canonical semantic enqueue request hashing.
 - `app.models`: SQLAlchemy models for jobs and execution history.
 
 ## Delivery Model
@@ -37,9 +37,9 @@ Implications:
 ## Enqueue Flow
 
 1. Producer calls `POST /api/jobs`.
-2. The service hashes the JSON `payload`.
+2. The service computes a request hash from the semantic enqueue request: `queueName`, `jobType`, `payload`, `runAt`, `priority`, and `maxAttempts`. JSON key order inside `payload` does not affect the hash.
 3. If an idempotency key is present, the service checks existing jobs in the
-  same queue and compares the canonical payload hash.
+  same queue and compares the semantic request hash.
 4. The job is inserted as `AVAILABLE` if due now, otherwise `PENDING`.
 5. Queue metrics are refreshed and the persisted job id is returned.
 

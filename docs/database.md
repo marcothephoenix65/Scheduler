@@ -27,6 +27,8 @@ Important columns:
 - `lease_expires_at`: current lease expiration
 - `idempotency_key`: optional producer key
 - `request_hash`: canonical payload hash
+ - `idempotency_key`: optional producer key
+ - `request_hash`: canonical semantic enqueue request hash
 - `last_error_code`, `last_error_message`: latest failure metadata
 - `dlq_reason`: dead-letter reason
 - `created_at`, `updated_at`, `completed_at`: lifecycle timestamps

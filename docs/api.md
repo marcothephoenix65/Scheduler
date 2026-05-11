@@ -122,9 +122,8 @@ Behavior:
 
 - If `runAt` is omitted or due, the initial status is `AVAILABLE`.
 - If `runAt` is in the future, the initial status is `PENDING`.
-- Same queue + same `idempotencyKey` + same payload hash returns the original
-  job with `deduplicated=true`.
-- Same queue + same `idempotencyKey` + different payload hash returns `409`.
+- Same queue + same `idempotencyKey` + same semantic request: return the original job with `deduplicated=true`.
+- Same queue + same `idempotencyKey` + different semantic request: return `409 Conflict`.
 - The duplicate check is queue-scoped; reuse a key only for one logical job
   submission.
 

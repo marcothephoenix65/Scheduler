@@ -64,7 +64,14 @@ docker compose down
 
 Build and run the API image directly:
 
+For local development it's recommended to run the API with `uvicorn` while
+Postgres runs in Docker Compose. If you run the API container directly,
+ensure the container can reach the Postgres instance (localhost inside the
+container is not the host). On Docker Desktop you can use `host.docker.internal`.
+
 ```powershell
+# Example DATABASE_URL for a container that can reach a host Postgres instance
+DATABASE_URL=postgresql+psycopg://app:app@host.docker.internal:5433/scheduler
 docker build -t scheduler-app .
 docker run --rm -p 8000:8000 --env-file .env scheduler-app
 ```
@@ -177,6 +184,14 @@ python scripts/demo_crash_recovery.py
 python scripts/demo_concurrent_workers.py --jobs 100 --workers 10
 ```
 
+If your local API requires an API key, set the environment variables before
+running a demo. Example (PowerShell):
+
+```powershell
+$env:SCHEDULER_API_KEY = "<your-api-key>"
+python scripts/demo_lifecycle.py
+```
+
 The crash recovery demo waits for the current lease to expire. For a shorter
 local run, start the API with a short lease and deterministic retry delay:
 
@@ -216,5 +231,6 @@ Worker cannot ack:
 
 Duplicate enqueue returns `409`:
 
-- The same queue and `idempotencyKey` already exist with a different payload
-  hash. Use the original payload or a new idempotency key.
+- The same queue and `idempotencyKey` already exist with a different semantic
+    enqueue request (queueName, jobType, payload, runAt, priority, or
+    maxAttempts). Use the original request or a new idempotency key.
