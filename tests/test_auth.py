@@ -1,10 +1,7 @@
 """Tests for API key and admin key protections on /api endpoints."""
 
-from datetime import datetime, timedelta, timezone
-
-import uuid
-from fastapi.testclient import TestClient
 import pytest
+from fastapi.testclient import TestClient
 
 from app.main import app
 from app.core.config import settings
@@ -45,7 +42,7 @@ def test_api_routes_require_api_key_when_configured(db_session, monkeypatch):
     monkeypatch.setattr(settings, "api_key", "user-secret")
 
     # Create a job so GET /api/jobs returns something
-    job = make_job(db_session, queue_name="emails")
+    make_job(db_session, queue_name="emails")
 
     # No header -> 401
     resp = client.get("/api/jobs")
