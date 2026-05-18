@@ -88,16 +88,14 @@ python -m alembic upgrade head
 
 ## Tests
 
-The test suite uses `scheduler_test`. A fresh Compose volume creates that
-database automatically, but migrations must be applied to it:
+Run the full test suite with automatic database setup:
 
 ```powershell
-$env:DATABASE_URL = "postgresql+psycopg://app:app@localhost:5433/scheduler_test"
-python -m alembic upgrade head
-Remove-Item Env:\DATABASE_URL
+.\scripts\test.ps1
 ```
 
-Run all tests:
+Or run tests manually (test database migrations are applied automatically by the
+test fixture):
 
 ```powershell
 python -m pytest
@@ -222,6 +220,11 @@ Database connection fails:
 - Confirm `docker compose up` is running.
 - Confirm the URL uses host port `5433`.
 - Confirm migrations have been applied.
+
+Migration fails with "Can't locate revision":
+
+- The database has a migration recorded that doesn't exist in the codebase.
+- Reset the database: `docker compose down -v && docker compose up -d && python -m alembic upgrade head`
 
 Worker cannot ack:
 

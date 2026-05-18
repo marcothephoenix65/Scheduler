@@ -63,13 +63,12 @@ Apply migrations to the application database:
 python -m alembic upgrade head
 ```
 
-Apply the same migrations to the test database before running tests, and repeat
-this whenever new migrations are added:
+To reset the database (useful if migrations are in a broken state):
 
 ```powershell
-$env:DATABASE_URL = "postgresql+psycopg://app:app@localhost:5433/scheduler_test"
+docker compose down -v
+docker compose up -d db
 python -m alembic upgrade head
-Remove-Item Env:\DATABASE_URL
 ```
 
 ## Running the App
@@ -85,7 +84,13 @@ and `X-Admin-Api-Key` for admin calls.
 
 ## Testing
 
-Run the full test suite:
+Run the full test suite using the provided script (handles database setup automatically):
+
+```powershell
+.\scripts\test.ps1
+```
+
+Or run tests manually:
 
 ```powershell
 python -m pytest
@@ -97,9 +102,9 @@ Run lint checks with Ruff:
 ruff check .
 ```
 
-The test suite defaults `DATABASE_URL` to
-`postgresql+psycopg://app:app@localhost:5433/scheduler_test` in
-`tests/conftest.py` when the variable is not already set.
+The test suite is configured to use the `scheduler_test` database in
+`tests/conftest.py`. The test script automatically applies migrations to the
+test database before running tests.
 
 ## Notes
 

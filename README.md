@@ -103,6 +103,16 @@ The `/health` endpoint reports process liveness. The `/ready` endpoint runs a
 lightweight database query and only returns `{"status":"ok"}` when PostgreSQL
 is reachable.
 
+## Running Tests
+
+Run the full test suite with database migrations:
+
+```powershell
+.\scripts\test.ps1
+```
+
+See [docs/development.md](docs/development.md) for more details on the test setup.
+
 ## Clean-Machine Smoke Test
 
 From a fresh clone or clean local directory, follow Quick Start, then verify
