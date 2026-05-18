@@ -5,9 +5,7 @@ import os
 from hypothesis import settings as hypothesis_settings
 import pytest
 
-os.environ.setdefault(
-    "DATABASE_URL", "postgresql+psycopg://app:app@localhost:5433/scheduler_test"
-)
+os.environ["DATABASE_URL"] = "postgresql+psycopg://app:app@localhost:5433/scheduler_test"
 
 # Set empty API keys so tests don't require auth headers
 os.environ["API_KEY"] = ""
