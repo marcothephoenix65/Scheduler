@@ -4,4 +4,5 @@ hypothesis==6.152.1
 httpx==0.28.1
 pytest==9.0.3
 pytest-cov==7.1.0
+requests==2.32.3
 ruff==0.15.12
